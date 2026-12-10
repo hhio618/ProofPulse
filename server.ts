@@ -111,15 +111,39 @@ app.get('/api/markets/delphi', async (_req: Request, res: Response) => {
           item?.address ?? item?.marketAddress ?? item?.id ?? `delphi-${index + 1}`
         );
         const probRaw = Number(
-          item?.probability ?? item?.yesProbability ?? item?.price ?? item?.odds ?? 0.5
+          item?.odds?.yes ??
+            item?.probability ??
+            item?.yesProbability ??
+            item?.price ??
+            (typeof item?.odds === 'number' ? item.odds : 0.5)
         );
         const probability = probRaw <= 1 ? Math.round(probRaw * 1000) / 10 : Math.round(probRaw * 10) / 10;
         const cutoff =
+          item?.closesAt ??
+          item?.evidenceCutoffAt ??
           item?.cutoffTime ??
           item?.closeTime ??
           item?.resolutionTime ??
           item?.endTime ??
           '2026-12-11T17:00:00Z';
+
+        const potTotalRaw =
+          item?.pots && typeof item.pots === 'object'
+            ? Number(item.pots.judgement ?? 0) + Number(item.pots.settlement ?? 0)
+            : 0;
+        const volumeOrPool = item?.rewardPool
+          ? `${item.rewardPool} USDC.e`
+          : potTotalRaw > 0
+            ? `${Math.round(potTotalRaw >= 10000 ? potTotalRaw / 1e6 : potTotalRaw)} USDC.e Pool`
+            : item?.liquidity
+              ? `$${item.liquidity}`
+              : item?.marketTier
+                ? `Tier ${item.marketTier}`
+                : 'Arena Pool';
+
+        const isClosed =
+          Boolean(item?.resolved || item?.closed) ||
+          (typeof item?.status === 'string' && item.status.toLowerCase() !== 'open');
 
         return {
           id: address,
@@ -131,9 +155,13 @@ app.get('/api/markets/delphi', async (_req: Request, res: Response) => {
           ),
           probability: Number.isFinite(probability) ? probability : 50,
           cutoffTime: String(cutoff),
-          volumeOrPool: item?.rewardPool ? `${item.rewardPool} USDC.e` : item?.liquidity ? `$${item.liquidity}` : 'Arena Pool',
-          url: item?.url ? String(item.url) : `https://delphi.fyi/markets/${address}`,
-          status: item?.resolved || item?.closed ? ('closed' as const) : ('open' as const),
+          volumeOrPool,
+          url: item?.delphiUrl
+            ? String(item.delphiUrl)
+            : item?.url
+              ? String(item.url)
+              : `https://delphi.fyi/markets/${address}`,
+          status: isClosed ? ('closed' as const) : ('open' as const),
           category: item?.category ? String(item.category) : 'Delphi Arena',
         };
       })
@@ -152,11 +180,11 @@ app.get('/api/markets/delphi', async (_req: Request, res: Response) => {
   }
 });
 
-// 2. Manifold Markets Proxy (also works directly in browser, proxied for consistency)
+// 2. Manifold Markets Proxy (uses /v0/search-markets since /v0/markets rejects sort=24-hour-vol)
 app.get('/api/markets/manifold', async (_req: Request, res: Response) => {
   try {
     const raw = (await fetchJsonWithTimeout(
-      'https://api.manifold.markets/v0/markets?limit=30&sort=24-hour-vol'
+      'https://api.manifold.markets/v0/search-markets?sort=24-hour-vol&filter=open&contractType=BINARY&limit=24'
     )) as any[];
 
     const markets = (Array.isArray(raw) ? raw : [])
@@ -166,7 +194,13 @@ app.get('/api/markets/manifold', async (_req: Request, res: Response) => {
         id: String(m.id),
         platform: 'manifold' as const,
         question: String(m.question ?? 'Untitled Manifold Market'),
-        description: String(m.textDescription ?? 'Binary prediction market on Manifold Markets.'),
+        description: String(
+          m.textDescription ??
+            m.description ??
+            (typeof m.uniqueBettorCount === 'number'
+              ? `Binary prediction market on Manifold Markets (${m.uniqueBettorCount} traders, ${Math.round(Number(m.totalLiquidity ?? 0)).toLocaleString()} M$ liquidity).`
+              : 'Binary prediction market on Manifold Markets.')
+        ),
         probability: typeof m.probability === 'number' ? Math.round(m.probability * 1000) / 10 : 50,
         cutoffTime: m.closeTime ? new Date(Number(m.closeTime)).toISOString() : 'Open',
         volumeOrPool:
@@ -180,10 +214,12 @@ app.get('/api/markets/manifold', async (_req: Request, res: Response) => {
 
     res.json({ markets, sourceStatus: markets.length > 0 ? 'live' : 'empty' });
   } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to fetch Manifold markets';
     res.status(502).json({
       markets: [],
       sourceStatus: 'unavailable',
-      error: err instanceof Error ? err.message : 'Failed to fetch Manifold markets',
+      error: message,
+      message,
     });
   }
 });

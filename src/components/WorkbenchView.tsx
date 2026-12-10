@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Compass } from 'lucide-react';
 import type { EvidenceDossier, MarketItem, PollinationsModel } from '../types';
 import { DelphiWorkbench } from './DelphiWorkbench';
@@ -31,12 +31,18 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
   onSaveDossier,
   onOpenCustomClaim,
 }) => {
-  const [aiEngine, setAiEngine] = useState<'workspace-gemini' | 'pollinations-byop'>(
-    'workspace-gemini'
+  const [aiEngine, setAiEngine] = useState<'workspace-gemini' | 'pollinations-byop'>(() =>
+    polliApiKey ? 'pollinations-byop' : 'workspace-gemini'
   );
   const [customWorkflowMode, setCustomWorkflowMode] = useState<'delphi' | 'trading'>(
     enableDelphi ? 'delphi' : 'trading'
   );
+
+  useEffect(() => {
+    if (polliApiKey) {
+      setAiEngine('pollinations-byop');
+    }
+  }, [polliApiKey]);
 
   const effectiveCustomMode = !enableDelphi
     ? 'trading'

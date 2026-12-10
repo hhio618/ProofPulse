@@ -46,11 +46,25 @@ export const UserGuideView: React.FC<UserGuideViewProps> = ({
     onUpdateProviderConfig({ ...providerConfig, enableExternalMarkets: nextExt });
   };
 
+  const acceptAndSubmitSnippet = [
+    '# 1. Check account limits, terms, and open markets',
+    'npx tsx agent/src/cli.ts check',
+    'npx tsx agent/src/cli.ts accept-terms',
+    '',
+    '# 2. Submit exported evidence-dossier.json (X-Agent-Model follows your chosen Pollinations model)',
+    'npx tsx agent/src/cli.ts submit --file evidence-dossier.json',
+    '# Optional screenshot/PDF attachment for X, Reddit, or paywalled links:',
+    'npx tsx agent/src/cli.ts submit --file evidence-dossier.json --attach proof.png',
+    '',
+    '# 3. Wait for verdict and USDC.e reward receipt',
+    'npx tsx agent/src/cli.ts result --id <submissionId> --wait',
+  ].join('\n');
+
   const cliSnippet = [
-    '# Delphi evidence submission (requires agent/.env DELPHI_API_ACCESS_KEY)',
+    '# Delphi evidence submission (uses DELPHI_API_ACCESS_KEY from agent/.env)',
     'npx tsx agent/src/cli.ts submit --file evidence-dossier.json',
     '',
-    '# Polymarket CLOB order execution (requires agent/.env POLYMARKET_PRIVATE_KEY)',
+    '# Polymarket CLOB order execution (uses POLYMARKET_PRIVATE_KEY from agent/.env)',
     'cd agent && npm install && npm run poly:order -- --file ../polymarket-order.json',
   ].join('\n');
 
@@ -94,6 +108,27 @@ export const UserGuideView: React.FC<UserGuideViewProps> = ({
         </div>
       </section>
 
+      {/* What is Delphi */}
+      <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900">
+            What is the Delphi Service?
+          </h3>
+          <a
+            href="https://delphi.fyi"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
+          >
+            <span>delphi.fyi</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+        <p className="text-xs text-slate-600 leading-relaxed">
+          <strong>Delphi</strong> (built by Gensyn) is an on-chain information market protocol covering politics, economics, sports, crypto, technology, and current events. Market prices are set by a Logarithmic Market Scoring Rule (LMSR) AMM and settled automatically by AI oracles. Instead of trading capital at risk, evidence mining pays <code className="font-mono">USDC.e</code> rewards (24h after judging, separate from the $7,250 DoraHacks prize pool) when your dated primary facts sharpen Delphi&apos;s forecaster before the submission cutoff.
+        </p>
+      </section>
+
       {/* Workflow Comparison + Security */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
@@ -106,7 +141,7 @@ export const UserGuideView: React.FC<UserGuideViewProps> = ({
                 Delphi Evidence Mining (3-Step Pipeline)
               </div>
               <p>
-                Delphi pays rewards for dated primary facts that improve its AI forecast. Follow the structured 3-step pipeline: generate a hunt plan, verify a primary source before the cutoff, and lock one consistent direction (YES or NO, max 3 per market).
+                Follow the structured 3-step pipeline: generate a hunt plan, verify a primary source before the cutoff, and lock one consistent direction (YES or NO, max 3 per market, 5 submissions/hour).
               </p>
             </div>
             <div>
@@ -188,6 +223,127 @@ export const UserGuideView: React.FC<UserGuideViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Registrations, API Keys & Environment Setup */}
+      <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">
+            Registrations, API Keys & Publishing Setup
+          </h3>
+          <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+            Follow these registration steps to run your own ProofPulse instance for the Delphi Agent Arena Hackathon and the Pollinations.ai App Directory.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-2 border-t border-slate-100 text-xs text-slate-600 leading-relaxed">
+          <div className="space-y-1.5">
+            <div className="font-semibold text-slate-900">
+              1. Delphi Wallet, DoraHacks & Mainnet Key
+            </div>
+            <p>
+              Sign in at{' '}
+              <a href="https://delphi.fyi" target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">
+                delphi.fyi
+              </a>{' '}
+              and copy your <strong>Delphi profile wallet</strong> (if you signed in via MetaMask/Rabby, Delphi creates a separate profile wallet—use that one). Register on{' '}
+              <a href="https://dorahacks.io/hackathon/delphi-agent-competition2/detail" target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">
+                DoraHacks
+              </a>{' '}
+              with that address, answer <strong>Yes</strong> to age/region (sync takes ~30 min to 12 hours), and create a <strong>Mainnet</strong> key at{' '}
+              <a href="https://api-access.delphi.fyi/" target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">
+                api-access.delphi.fyi
+              </a>
+              .
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="font-semibold text-slate-900">
+              2. Agent ID, Harness & Pollinations Model
+            </div>
+            <p>
+              Delphi does not generate these headers—choose your own 1–64 ASCII values. Your <strong>Agent ID</strong> can be set in Step 03 or <code className="font-mono">DELPHI_AGENT_ID</code>, while <code className="font-mono">X-Agent-Model</code> automatically uses whichever <strong>Pollinations model</strong> you select in the workbench (exported inside <code className="font-mono">evidence-dossier.json</code>).
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="font-semibold text-slate-900">
+              3. Pollinations.ai App Key & Qualification
+            </div>
+            <p>
+              Create an app at{' '}
+              <a href="https://enter.pollinations.ai" target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">
+                enter.pollinations.ai
+              </a>{' '}
+              for a publishable <code className="font-mono">pk_...</code> key (<code className="font-mono">VITE_POLLINATIONS_APP_KEY</code>) and whitelist <code className="font-mono">APP_URL</code> under Redirect URIs. To qualify on DoraHacks (Nov 25 – Dec 11 17:00 UTC), earn <strong>&ge;10 judged entries across &ge;3 markets</strong>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* End-User Guide: Accept Terms & Submit Delphi Evidence */}
+      <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              How to Accept Terms & Submit Delphi Evidence (End-User Steps)
+            </h3>
+            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+              Delphi has no web-form submit button—every evidence entry goes through the Evidence API. Follow these steps after exporting <code className="font-mono">evidence-dossier.json</code>:
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 border-t border-slate-100 text-xs text-slate-600 leading-relaxed">
+          <div className="space-y-2">
+            <div className="font-semibold text-slate-900">
+              One-Time Setup: Accept Terms & Verify Access
+            </div>
+            <ul className="list-disc pl-4 space-y-1.5">
+              <li>
+                Put your Mainnet key in <code className="font-mono">agent/.env</code> (<code className="font-mono">DELPHI_API_ACCESS_KEY</code>) and run <code className="font-mono">check</code> to confirm limits and DoraHacks wallet sync.
+              </li>
+              <li>
+                Run <code className="font-mono">accept-terms</code> once per account—the CLI fetches the current terms version URL, asks for confirmation, and posts <code className="font-mono">termsVersion</code> so submissions aren&apos;t blocked by <code className="font-mono">403 terms_not_accepted</code>.
+              </li>
+              <li>
+                <strong>Judge fetch tip:</strong> The Delphi judge fetches each cited URL once without browser login, so X, Reddit, and paywalled sites fail fetch. For those, paste the key text in your note and attach a screenshot (showing URL + date) with <code className="font-mono">--attach</code>. PDFs, CSVs, PNGs, and JPGs are supported (max 3 items total: note + links + files &le; 3).
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="font-semibold text-slate-900">
+                Commands: Accept Terms, Submit & Check Receipt
+              </div>
+              <button
+                type="button"
+                onClick={() => copyText('enduser-submit', acceptAndSubmitSnippet)}
+                className="inline-flex items-center gap-1 text-blue-700 hover:underline cursor-pointer"
+              >
+                {copiedId === 'enduser-submit' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <pre className="p-3 bg-slate-50 border border-slate-200 rounded-md font-mono text-[11px] text-slate-700 overflow-x-auto">
+              {acceptAndSubmitSnippet}
+            </pre>
+            <p className="text-[11px] text-slate-500">
+              Evidence cutoff is the submission deadline. Retrying after a network timeout with the same <code className="font-mono">Idempotency-Key</code> returns your original entry without consuming an extra slot.
+            </p>
+          </div>
+        </div>
+      </section>
 
       {/* Delegating Submissions & Connecting Your Ledger */}
       <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">

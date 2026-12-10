@@ -393,7 +393,7 @@ export default function App() {
             )}
             <polli-connect
               ref={polliConnectRef}
-              app-key="pk_proofpulse"
+              app-key={import.meta.env.VITE_POLLINATIONS_APP_KEY || 'pk_proofpulse'}
               budget="10"
               expiry="7"
             />

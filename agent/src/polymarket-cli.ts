@@ -7,6 +7,7 @@ import { ClobClient, OrderType, Side } from '@polymarket/clob-client';
 import { Wallet } from 'ethers';
 
 dotenv.config({ path: path.resolve(process.cwd(), 'agent/.env') });
+dotenv.config();
 
 const CLOB_HOST = 'https://clob.polymarket.com';
 const CHAIN_ID = 137; // Polygon Mainnet

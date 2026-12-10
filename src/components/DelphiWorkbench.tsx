@@ -66,6 +66,13 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
 
   const [finalSide, setFinalSide] = useState<'YES' | 'NO'>('YES');
   const [finalNote, setFinalNote] = useState('');
+  const [agentIdInput, setAgentIdInput] = useState<string>(() => {
+    try {
+      return localStorage.getItem('proofpulse_delphi_agent_id_v1') || '';
+    } catch {
+      return '';
+    }
+  });
   const [sha256Hash, setSha256Hash] = useState('');
   const [savedFeedback, setSavedFeedback] = useState<string | null>(null);
   const [audioLoading, setAudioLoading] = useState(false);
@@ -285,9 +292,13 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
     setSavedFeedback('Delphi dossier saved to local ledger.');
   };
 
+  const activeModelName =
+    aiEngine === 'pollinations-byop' ? selectedPolliModel : 'gemini-4-hydrogen';
+
   const handleDownloadJson = () => {
     if (!finalNote.trim()) return;
     const dossier = buildDossierObject();
+    const cleanAgentId = agentIdInput.trim();
     downloadTextFile(
       'evidence-dossier.json',
       JSON.stringify(
@@ -302,6 +313,12 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
           cutoffTime: dossier.cutoffTime,
           sourceDate: dossier.sourceDate,
           verbatimQuote: dossier.verbatimQuote,
+          ...(cleanAgentId ? { agentId: cleanAgentId } : {}),
+          agentHarness:
+            aiEngine === 'pollinations-byop'
+              ? 'proofpulse-pollinations-ui'
+              : 'proofpulse-workspace-ui',
+          agentModel: activeModelName,
           createdAt: dossier.createdAt,
         },
         null,
@@ -392,6 +409,9 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed line-clamp-3">
               {market.description}
+            </p>
+            <p className="text-xs text-slate-500 leading-relaxed pt-1">
+              <strong>About Delphi:</strong> Delphi (by Gensyn) is an on-chain LMSR information market with AI-oracle settlement that pays <code className="font-mono">USDC.e</code> rewards for dated primary-source facts submitted before the evidence cutoff.
             </p>
           </div>
 
@@ -622,9 +642,9 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
           />
         </div>
 
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-[11px] text-slate-500">
-            Enforces primary-source validity, cutoff timestamp, and calculation ban.
+            For X, Reddit, or paywalled URLs, paste key text above and attach a screenshot with URL + date when submitting.
           </span>
           <button
             type="button"
@@ -729,6 +749,33 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label htmlFor="delphi-agent-id" className="text-xs font-medium text-slate-700 whitespace-nowrap">
+              Agent ID (Optional):
+            </label>
+            <input
+              id="delphi-agent-id"
+              type="text"
+              maxLength={64}
+              value={agentIdInput}
+              onChange={(e) => {
+                const next = e.target.value;
+                setAgentIdInput(next);
+                try {
+                  localStorage.setItem('proofpulse_delphi_agent_id_v1', next);
+                } catch {
+                  // ignore storage errors
+                }
+              }}
+              placeholder="proofpulse-miner-01"
+              className="w-44 px-2.5 py-1 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:border-blue-600"
+            />
+          </div>
+
+          <div className="text-xs text-slate-500 font-mono">
+            Model Header: <span className="text-slate-800">{activeModelName}</span>
           </div>
 
           {sha256Hash && (

@@ -21,7 +21,9 @@ export async function fetchMarketsByPlatform(
 
   if (platform === 'manifold') {
     try {
-      const direct = await fetch('https://api.manifold.markets/v0/markets?limit=24&sort=24-hour-vol');
+      const direct = await fetch(
+        'https://api.manifold.markets/v0/search-markets?sort=24-hour-vol&filter=open&contractType=BINARY&limit=24'
+      );
       if (direct.ok) {
         const raw = (await direct.json()) as any[];
         const markets: MarketItem[] = (Array.isArray(raw) ? raw : [])
@@ -31,7 +33,13 @@ export async function fetchMarketsByPlatform(
             id: String(m.id),
             platform: 'manifold',
             question: String(m.question ?? 'Untitled Manifold Market'),
-            description: String(m.textDescription ?? 'Binary prediction market on Manifold Markets.'),
+            description: String(
+              m.textDescription ??
+                m.description ??
+                (typeof m.uniqueBettorCount === 'number'
+                  ? `Binary prediction market on Manifold Markets (${m.uniqueBettorCount} traders, ${Math.round(Number(m.totalLiquidity ?? 0)).toLocaleString()} M$ liquidity).`
+                  : 'Binary prediction market on Manifold Markets.')
+            ),
             probability: typeof m.probability === 'number' ? Math.round(m.probability * 1000) / 10 : 50,
             cutoffTime: m.closeTime ? new Date(Number(m.closeTime)).toISOString() : 'Open',
             volumeOrPool:
