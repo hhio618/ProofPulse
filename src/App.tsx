@@ -13,6 +13,11 @@ import type {
   MarketPlatform,
   PollinationsModel,
 } from './types';
+import {
+  getInitialProviderConfig,
+  saveProviderConfig,
+  type ProviderConfig,
+} from './config/providers';
 import { fetchMarketsByPlatform } from './services/markets';
 import {
   fetchPollinationsBalance,
@@ -21,9 +26,9 @@ import {
 import { MarketFeedPanel } from './components/MarketFeedPanel';
 import { WorkbenchView } from './components/WorkbenchView';
 import { LedgerView } from './components/LedgerView';
-import { AgentKitView } from './components/AgentKitView';
+import { UserGuideView } from './components/UserGuideView';
 
-type ActiveSection = 'workbench' | 'ledger' | 'kit';
+type ActiveSection = 'workbench' | 'ledger' | 'guide';
 
 const LEDGER_STORAGE_KEY = 'proofpulse_dossiers_v1';
 
@@ -31,7 +36,13 @@ export default function App() {
   const [section, setSection] = useState<ActiveSection>('workbench');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const [platform, setPlatform] = useState<MarketPlatform>('delphi');
+  const [providerConfig, setProviderConfig] = useState<ProviderConfig>(() =>
+    getInitialProviderConfig()
+  );
+
+  const [platform, setPlatform] = useState<MarketPlatform>(() =>
+    getInitialProviderConfig().enableDelphi ? 'delphi' : 'polymarket'
+  );
   const [markets, setMarkets] = useState<MarketItem[]>([]);
   const [marketsLoading, setMarketsLoading] = useState(false);
   const [feedNotice, setFeedNotice] = useState<string | null>(null);
@@ -62,6 +73,38 @@ export default function App() {
       // ignore storage quota errors
     }
   }, [dossiers]);
+
+  const handleUpdateProviderConfig = (next: ProviderConfig) => {
+    setProviderConfig(next);
+    saveProviderConfig(next);
+  };
+
+  // Keep active platform & selected market consistent when providers are toggled
+  useEffect(() => {
+    if (!providerConfig.enableDelphi && platform === 'delphi') {
+      setPlatform('polymarket');
+    } else if (
+      !providerConfig.enableExternalMarkets &&
+      (platform === 'polymarket' || platform === 'manifold')
+    ) {
+      setPlatform('delphi');
+    }
+
+    if (!providerConfig.enableDelphi && section === 'ledger') {
+      setSection('workbench');
+    }
+
+    if (selectedMarket) {
+      if (!providerConfig.enableDelphi && selectedMarket.platform === 'delphi') {
+        setSelectedMarket(null);
+      } else if (
+        !providerConfig.enableExternalMarkets &&
+        (selectedMarket.platform === 'polymarket' || selectedMarket.platform === 'manifold')
+      ) {
+        setSelectedMarket(null);
+      }
+    }
+  }, [providerConfig, platform, selectedMarket, section]);
 
   // Dynamic Pollinations model catalog discovery (paid_only: false defaults)
   useEffect(() => {
@@ -115,8 +158,8 @@ export default function App() {
       if (targetPlatform === 'delphi') {
         setFeedNotice(
           res.message
-            ? `Delphi competition feed unavailable (${res.message}). Switch to Manifold, Polymarket, or paste a Custom Claim.`
-            : 'Delphi competition feed returned 0 active markets right now. Switch to Manifold, Polymarket, or paste a Custom Claim.'
+            ? `Delphi competition feed unavailable (${res.message}). Switch providers or paste a Custom Claim.`
+            : 'Delphi competition feed returned 0 active markets right now. Paste a Custom Claim or switch providers.'
         );
       } else {
         setFeedNotice(res.message || `No live markets returned for ${targetPlatform}.`);
@@ -152,6 +195,23 @@ export default function App() {
     );
   };
 
+  const handleImportDossiers = (imported: EvidenceDossier[]) => {
+    setDossiers((prev) => {
+      const existingKeys = new Set(
+        prev.map((d) => `${d.marketAddress}:${d.sha256 || d.note}`)
+      );
+      const next = [...prev];
+      for (const item of imported) {
+        const key = `${item.marketAddress}:${item.sha256 || item.note}`;
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key);
+          next.unshift(item);
+        }
+      }
+      return next;
+    });
+  };
+
   const handleOpenCustomClaim = () => {
     setSection('workbench');
     setPlatform('custom');
@@ -172,8 +232,8 @@ export default function App() {
     section === 'workbench'
       ? 'Evidence Workbench'
       : section === 'ledger'
-        ? 'Dossier Ledger'
-        : 'Copilot & Agent CLI';
+        ? 'Delphi Ledger'
+        : 'User Guide';
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
@@ -223,66 +283,83 @@ export default function App() {
               <span>Evidence Workbench</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSection('ledger');
-                setMobileNavOpen(false);
-              }}
-              className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                section === 'ledger'
-                  ? 'bg-blue-50 text-blue-800 font-semibold'
-                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2.5">
-                <FolderCheck className="w-4 h-4 shrink-0" />
-                <span>Dossier Ledger</span>
-              </span>
-              <span className="font-mono tabular-nums text-[11px] text-slate-500">
-                {dossiers.length}
-              </span>
-            </button>
+            {providerConfig.enableDelphi && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSection('ledger');
+                  setMobileNavOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  section === 'ledger'
+                    ? 'bg-blue-50 text-blue-800 font-semibold'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <FolderCheck className="w-4 h-4 shrink-0" />
+                  <span>Delphi Ledger</span>
+                </span>
+                <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                  {qualificationStats.total}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={() => {
-                setSection('kit');
+                setSection('guide');
                 setMobileNavOpen(false);
               }}
               className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                section === 'kit'
+                section === 'guide'
                   ? 'bg-blue-50 text-blue-800 font-semibold'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
               <BookOpen className="w-4 h-4 shrink-0" />
-              <span>Copilot & Agent CLI</span>
+              <span>User Guide</span>
             </button>
           </nav>
         </div>
 
-        {/* Sidebar Qualification Summary */}
-        <div className="p-4 border-t border-slate-200 space-y-2.5 text-xs">
-          <div className="font-semibold text-slate-800">Delphi Qualification</div>
-          <div className="space-y-1.5 text-slate-600">
-            <div className="flex items-center justify-between">
-              <span>Dossiers</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                {qualificationStats.total} / 10
-              </span>
+        {/* Sidebar Bottom Summary */}
+        <div className="p-4 border-t border-slate-200 space-y-3 text-xs">
+          {providerConfig.enableDelphi && (
+            <div className="space-y-1.5">
+              <div className="font-semibold text-slate-800">Delphi Qualification</div>
+              <div className="space-y-1 text-slate-600">
+                <div className="flex items-center justify-between">
+                  <span>Dossiers</span>
+                  <span className="font-mono tabular-nums text-slate-900">
+                    {qualificationStats.total} / 10
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Markets</span>
+                  <span className="font-mono tabular-nums text-slate-900">
+                    {qualificationStats.distinctMarkets} / 3
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Rate Cap</span>
+                  <span className="font-mono tabular-nums text-slate-900">5 / hr</span>
+                </div>
+              </div>
             </div>
-            <div className="flex items-center justify-between">
-              <span>Markets</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                {qualificationStats.distinctMarkets} / 3
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>Rate Cap</span>
-              <span className="font-mono tabular-nums text-slate-900">5 / hr</span>
-            </div>
-          </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setSection('guide');
+              setMobileNavOpen(false);
+            }}
+            className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+          >
+            Manage Active Providers
+          </button>
         </div>
       </aside>
 
@@ -339,6 +416,8 @@ export default function App() {
                 <MarketFeedPanel
                   platform={platform}
                   onPlatformChange={setPlatform}
+                  enableDelphi={providerConfig.enableDelphi}
+                  enableExternalMarkets={providerConfig.enableExternalMarkets}
                   markets={markets}
                   loading={marketsLoading}
                   feedNotice={feedNotice}
@@ -353,6 +432,8 @@ export default function App() {
                 <WorkbenchView
                   market={selectedMarket}
                   dossiers={dossiers}
+                  enableDelphi={providerConfig.enableDelphi}
+                  enableExternalMarkets={providerConfig.enableExternalMarkets}
                   polliApiKey={polliApiKey}
                   polliTextModels={polliTextModels}
                   selectedPolliModel={selectedPolliModel}
@@ -365,16 +446,19 @@ export default function App() {
             </div>
           )}
 
-          {section === 'ledger' && (
+          {section === 'ledger' && providerConfig.enableDelphi && (
             <LedgerView
               dossiers={dossiers}
               onDeleteDossier={handleDeleteDossier}
               onToggleSubmitted={handleToggleSubmitted}
+              onImportDossiers={handleImportDossiers}
             />
           )}
 
-          {section === 'kit' && (
-            <AgentKitView
+          {section === 'guide' && (
+            <UserGuideView
+              providerConfig={providerConfig}
+              onUpdateProviderConfig={handleUpdateProviderConfig}
               polliConnected={Boolean(polliApiKey)}
               polliTextModels={polliTextModels}
             />

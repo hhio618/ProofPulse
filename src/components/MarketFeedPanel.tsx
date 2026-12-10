@@ -5,6 +5,8 @@ import type { EvidenceDossier, MarketItem, MarketPlatform } from '../types';
 interface MarketFeedPanelProps {
   platform: MarketPlatform;
   onPlatformChange: (p: MarketPlatform) => void;
+  enableDelphi: boolean;
+  enableExternalMarkets: boolean;
   markets: MarketItem[];
   loading: boolean;
   feedNotice: string | null;
@@ -15,16 +17,11 @@ interface MarketFeedPanelProps {
   dossiers: EvidenceDossier[];
 }
 
-const PLATFORMS: Array<{ id: MarketPlatform; label: string }> = [
-  { id: 'delphi', label: 'Delphi' },
-  { id: 'manifold', label: 'Manifold' },
-  { id: 'polymarket', label: 'Polymarket' },
-  { id: 'custom', label: 'Custom' },
-];
-
 export const MarketFeedPanel: React.FC<MarketFeedPanelProps> = ({
   platform,
   onPlatformChange,
+  enableDelphi,
+  enableExternalMarkets,
   markets,
   loading,
   feedNotice,
@@ -41,6 +38,17 @@ export const MarketFeedPanel: React.FC<MarketFeedPanelProps> = ({
   const [customProb, setCustomProb] = useState('50');
   const [customRules, setCustomRules] = useState('');
 
+  const availablePlatforms = useMemo(() => {
+    const tabs: Array<{ id: MarketPlatform; label: string }> = [];
+    if (enableDelphi) tabs.push({ id: 'delphi', label: 'Delphi' });
+    if (enableExternalMarkets) {
+      tabs.push({ id: 'polymarket', label: 'Polymarket' });
+      tabs.push({ id: 'manifold', label: 'Manifold' });
+    }
+    tabs.push({ id: 'custom', label: 'Custom' });
+    return tabs;
+  }, [enableDelphi, enableExternalMarkets]);
+
   const filteredMarkets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return markets;
@@ -55,6 +63,7 @@ export const MarketFeedPanel: React.FC<MarketFeedPanelProps> = ({
   const marketSlotCounts = useMemo(() => {
     const map = new Map<string, { count: number; side: string }>();
     for (const d of dossiers) {
+      if ((d.kind ?? 'delphi_evidence') !== 'delphi_evidence') continue;
       const key = d.marketAddress || d.marketId;
       const existing = map.get(key);
       map.set(key, {
@@ -80,12 +89,19 @@ export const MarketFeedPanel: React.FC<MarketFeedPanelProps> = ({
       probability: probNum,
       cutoffTime: customCutoff.trim() || '2026-12-11T17:00:00Z',
       volumeOrPool: 'Custom Claim',
-      url: 'https://delphi.fyi',
+      url: enableDelphi ? 'https://delphi.fyi' : 'https://polymarket.com',
       status: 'custom',
       category: 'Manual Claim',
     };
     onCreateCustomMarket(item);
   };
+
+  const tabGridClass =
+    availablePlatforms.length === 4
+      ? 'grid-cols-4'
+      : availablePlatforms.length === 3
+        ? 'grid-cols-3'
+        : 'grid-cols-2';
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg flex flex-col h-full">
@@ -107,8 +123,8 @@ export const MarketFeedPanel: React.FC<MarketFeedPanelProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-md">
-          {PLATFORMS.map((tab) => (
+        <div className={`grid ${tabGridClass} gap-1 p-1 bg-slate-100 rounded-md`}>
+          {availablePlatforms.map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -217,23 +233,27 @@ export const MarketFeedPanel: React.FC<MarketFeedPanelProps> = ({
           {feedNotice && (
             <div className="p-3.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-900 space-y-2">
               <p className="leading-relaxed">{feedNotice}</p>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onPlatformChange('manifold')}
-                  className="font-semibold text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
-                >
-                  Browse Manifold
-                </button>
-                <span className="text-amber-400">·</span>
-                <button
-                  type="button"
-                  onClick={() => onPlatformChange('polymarket')}
-                  className="font-semibold text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
-                >
-                  Browse Polymarket
-                </button>
-                <span className="text-amber-400">·</span>
+              <div className="flex flex-wrap items-center gap-3">
+                {enableExternalMarkets && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onPlatformChange('polymarket')}
+                      className="font-semibold text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      Browse Polymarket
+                    </button>
+                    <span className="text-amber-400">·</span>
+                    <button
+                      type="button"
+                      onClick={() => onPlatformChange('manifold')}
+                      className="font-semibold text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      Browse Manifold
+                    </button>
+                    <span className="text-amber-400">·</span>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => onPlatformChange('custom')}
@@ -260,13 +280,13 @@ export const MarketFeedPanel: React.FC<MarketFeedPanelProps> = ({
                 No open markets found in {platform} feed.
               </p>
               <p className="text-xs text-slate-500">
-                Switch to Manifold, Polymarket, or enter a Custom Claim to continue mining evidence.
+                Use the Custom tab to enter any question and cutoff date directly.
               </p>
             </div>
           ) : (
             filteredMarkets.map((m) => {
               const isSelected = selectedMarket?.id === m.id && selectedMarket?.platform === m.platform;
-              const slotInfo = marketSlotCounts.get(m.address || m.id);
+              const slotInfo = m.platform === 'delphi' ? marketSlotCounts.get(m.address || m.id) : undefined;
               const shortCutoff = m.cutoffTime.includes('T')
                 ? m.cutoffTime.split('T')[0]
                 : m.cutoffTime;
