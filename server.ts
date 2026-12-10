@@ -201,8 +201,11 @@ app.get('/api/markets/polymarket', async (_req: Request, res: Response) => {
       .map((m) => {
         const outcomes = safeParseJsonStringArray(m.outcomes);
         const prices = safeParseJsonStringArray(m.outcomePrices);
+        const tokenIds = safeParseJsonStringArray(m.clobTokenIds);
         const yesIdx = outcomes.findIndex((o) => o.toLowerCase() === 'yes');
+        const noIdx = outcomes.findIndex((o) => o.toLowerCase() === 'no');
         const targetIdx = yesIdx >= 0 ? yesIdx : 0;
+        const oppIdx = noIdx >= 0 ? noIdx : targetIdx === 0 ? 1 : 0;
         const pNum = Number(prices[targetIdx] ?? 0.5);
         const probability = Number.isFinite(pNum) ? Math.round(pNum * 1000) / 10 : 50;
         const vol24 = Number(m.volume24hr ?? m.volumeNum ?? 0);
@@ -219,6 +222,11 @@ app.get('/api/markets/polymarket', async (_req: Request, res: Response) => {
           url: m.slug ? `https://polymarket.com/event/${m.slug}` : 'https://polymarket.com',
           status: 'open' as const,
           category: m.category ? String(m.category) : 'Polymarket',
+          yesTokenId: tokenIds[targetIdx] || undefined,
+          noTokenId: tokenIds[oppIdx] || undefined,
+          negRisk: Boolean(m.negRisk),
+          tickSize: m.orderPriceMinTickSize ? String(m.orderPriceMinTickSize) : '0.01',
+          minOrderSize: Number(m.orderMinSize ?? 5),
         };
       });
 
@@ -228,6 +236,43 @@ app.get('/api/markets/polymarket', async (_req: Request, res: Response) => {
       markets: [],
       sourceStatus: 'unavailable',
       error: err instanceof Error ? err.message : 'Failed to fetch Polymarket markets',
+    });
+  }
+});
+
+// 3b. Polymarket CLOB Live Orderbook Proxy (Public Read)
+app.get('/api/markets/polymarket/book/:tokenId', async (req: Request, res: Response) => {
+  try {
+    const tokenId = String(req.params.tokenId ?? '').trim();
+    if (!tokenId || !/^[a-zA-Z0-9_-]+$/.test(tokenId)) {
+      res.status(400).json({ error: 'Valid Polymarket tokenId is required.' });
+      return;
+    }
+
+    const raw = (await fetchJsonWithTimeout(
+      `https://clob.polymarket.com/book?token_id=${encodeURIComponent(tokenId)}`
+    )) as any;
+
+    const bids = Array.isArray(raw?.bids) ? raw.bids.slice(0, 5) : [];
+    const asks = Array.isArray(raw?.asks) ? raw.asks.slice(0, 5) : [];
+    const bestBid = bids[0]?.price ? Number(bids[0].price) : null;
+    const bestAsk = asks[0]?.price ? Number(asks[0].price) : null;
+    const midpoint =
+      bestBid !== null && bestAsk !== null
+        ? Math.round(((bestBid + bestAsk) / 2) * 1000) / 1000
+        : bestBid ?? bestAsk;
+
+    res.json({
+      tokenId,
+      bestBid,
+      bestAsk,
+      midpoint,
+      bids,
+      asks,
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Failed to fetch Polymarket CLOB orderbook',
     });
   }
 });
@@ -450,6 +495,8 @@ app.post('/api/ai/verify', async (req: Request, res: Response) => {
     const sourceUrl = String(req.body?.sourceUrl ?? '').trim();
     const sourceText = String(req.body?.sourceText ?? '').trim();
     const committedDirection = String(req.body?.committedDirection ?? '').trim();
+    const mode = req.body?.mode === 'trading' ? 'trading' : 'delphi';
+    const probability = Number(req.body?.probability ?? 50);
 
     if (!question || !sourceText) {
       res.status(400).json({ error: 'Market question and source text are required.' });
@@ -459,7 +506,9 @@ app.post('/api/ai/verify', async (req: Request, res: Response) => {
     const ai = getGeminiClient();
     const prompt = [
       `Verify whether the following evidence snippet qualifies as strong, acceptable primary-source evidence for the market below.`,
+      `Workflow Mode: ${mode === 'trading' ? 'Market Trading & Fair-Odds Edge (Polymarket/Manifold)' : 'Delphi Evidence Mining Competition'}`,
       `Market Question: ${question}`,
+      `Current Market YES Probability: ${probability}%`,
       `Resolution Cutoff: ${cutoffTime || 'Not specified'}`,
       `Source URL: ${sourceUrl || 'Not provided'}`,
       committedDirection
@@ -474,7 +523,7 @@ app.post('/api/ai/verify', async (req: Request, res: Response) => {
       `1. Primary Source Check: Is this an official agency/registry/filing/primary release rather than a secondary news summary or blog?`,
       `2. Freshness & Cutoff: Is the fact dated and prior to the market cutoff?`,
       `3. No Speculation / Calculations: Is it an empirical fact rather than derived math or opinion?`,
-      `4. Direction: Does it shift probability toward YES, NO, or NEUTRAL?`,
+      `4. Direction & Fair Probability: Does it shift probability toward YES, NO, or NEUTRAL? Estimate fairProbability (0-100) and recommendedAction (BUY_YES, BUY_NO, or PASS relative to current ${probability}% odds) plus a 1-2 sentence edgeThesis.`,
       `5. Draft a concise, high-signal submission note (max 450 chars) citing date, institution, and verbatim figure, plus a 20-second spoken audio brief script.`,
     ].join('\n');
 
@@ -483,7 +532,7 @@ app.post('/api/ai/verify', async (req: Request, res: Response) => {
       contents: prompt,
       config: {
         systemInstruction:
-          'You are a strict prediction-market evidence judge. Only quote exact substrings present in the provided source text. Be conservative about rejecting secondary news.',
+          'You are a strict prediction-market evidence judge and quantitative analyst. Only quote exact substrings present in the provided source text. Be conservative about rejecting secondary news.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -501,6 +550,9 @@ app.post('/api/ai/verify', async (req: Request, res: Response) => {
             verbatimQuote: { type: Type.STRING },
             submissionNote: { type: Type.STRING },
             briefScript: { type: Type.STRING },
+            fairProbability: { type: Type.NUMBER },
+            recommendedAction: { type: Type.STRING, enum: ['BUY_YES', 'BUY_NO', 'PASS'] },
+            edgeThesis: { type: Type.STRING },
           },
           required: [
             'isPrimarySource',
@@ -513,6 +565,9 @@ app.post('/api/ai/verify', async (req: Request, res: Response) => {
             'verbatimQuote',
             'submissionNote',
             'briefScript',
+            'fairProbability',
+            'recommendedAction',
+            'edgeThesis',
           ],
         },
       },

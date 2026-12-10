@@ -11,6 +11,7 @@ import {
   Volume2,
   Loader2,
   Save,
+  TrendingUp,
 } from 'lucide-react';
 import type {
   EvidenceDossier,
@@ -18,6 +19,7 @@ import type {
   LiveHuntResult,
   MarketItem,
   PollinationsModel,
+  PolymarketOrderBook,
   VerificationResult,
 } from '../types';
 import {
@@ -25,6 +27,7 @@ import {
   generatePlanViaPollinations,
   verifyEvidenceViaPollinations,
 } from '../services/pollinations';
+import { fetchPolymarketBook } from '../services/markets';
 import { computeDossierSha256, downloadTextFile } from '../utils/crypto';
 
 interface WorkbenchViewProps {
@@ -53,6 +56,8 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
   const [aiEngine, setAiEngine] = useState<'workspace-gemini' | 'pollinations-byop'>(
     'workspace-gemini'
   );
+  const [customWorkflowMode, setCustomWorkflowMode] = useState<'delphi' | 'trading'>('delphi');
+
   const [plan, setPlan] = useState<HuntPlanResult | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
@@ -77,14 +82,25 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
   const [audioLoading, setAudioLoading] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
 
-  // Switch engine automatically if Pollinations connects or disconnects
+  // Polymarket CLOB orderbook & trade order inputs
+  const [orderBook, setOrderBook] = useState<PolymarketOrderBook | null>(null);
+  const [bookLoading, setBookLoading] = useState(false);
+  const [limitPrice, setLimitPrice] = useState('0.50');
+  const [sizeUsdc, setSizeUsdc] = useState('10');
+
+  const isDelphiMode = useMemo(() => {
+    if (!market) return true;
+    if (market.platform === 'delphi') return true;
+    if (market.platform === 'custom') return customWorkflowMode === 'delphi';
+    return false;
+  }, [market, customWorkflowMode]);
+
   useEffect(() => {
     if (!polliApiKey && aiEngine === 'pollinations-byop') {
       setAiEngine('workspace-gemini');
     }
   }, [polliApiKey, aiEngine]);
 
-  // Reset stage outputs when changing selected market
   useEffect(() => {
     setPlan(null);
     setPlanError(null);
@@ -98,20 +114,57 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
     setFinalNote('');
     setSha256Hash('');
     setSavedFeedback(null);
+    setOrderBook(null);
+    if (market) {
+      const defaultPrice = Math.min(0.99, Math.max(0.01, market.probability / 100));
+      setLimitPrice(defaultPrice.toFixed(2));
+    }
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl);
       setAudioUrl(null);
     }
   }, [market?.id, market?.platform]);
 
+  // Fetch live Polymarket CLOB orderbook when a Polymarket token is selected
+  useEffect(() => {
+    let cancelled = false;
+    if (!market || market.platform !== 'polymarket') return;
+    const tokenId = finalSide === 'YES' ? market.yesTokenId : market.noTokenId;
+    if (!tokenId) return;
+
+    setBookLoading(true);
+    fetchPolymarketBook(tokenId)
+      .then((book) => {
+        if (cancelled) return;
+        setOrderBook(book);
+        if (book.bestAsk !== null) {
+          setLimitPrice(book.bestAsk.toFixed(2));
+        } else if (book.midpoint !== null) {
+          setLimitPrice(book.midpoint.toFixed(2));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setOrderBook(null);
+      })
+      .finally(() => {
+        if (!cancelled) setBookLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [market?.id, market?.platform, market?.yesTokenId, market?.noTokenId, finalSide]);
+
   const marketKey = market ? market.address || market.id : '';
 
   const existingMarketDossiers = useMemo(() => {
     if (!marketKey) return [];
-    return dossiers.filter((d) => (d.marketAddress || d.marketId) === marketKey);
+    return dossiers.filter(
+      (d) => (d.marketAddress || d.marketId) === marketKey && d.kind === 'delphi_evidence'
+    );
   }, [dossiers, marketKey]);
 
-  const lockedDirection = existingMarketDossiers[0]?.side ?? null;
+  const lockedDirection = isDelphiMode ? existingMarketDossiers[0]?.side ?? null : null;
   const slotsUsed = existingMarketDossiers.length;
 
   useEffect(() => {
@@ -120,7 +173,6 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
     }
   }, [lockedDirection]);
 
-  // Recompute deterministic SHA-256 whenever dossier fields change
   useEffect(() => {
     let cancelled = false;
     if (!market || !finalNote.trim()) {
@@ -243,6 +295,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
     setVerifyError(null);
     setSavedFeedback(null);
     try {
+      const mode = isDelphiMode ? 'delphi' : 'trading';
       let result: VerificationResult;
       if (aiEngine === 'pollinations-byop' && polliApiKey) {
         result = await verifyEvidenceViaPollinations(polliApiKey, selectedPolliModel, {
@@ -251,6 +304,8 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
           sourceUrl,
           sourceText,
           committedDirection: lockedDirection ?? undefined,
+          mode,
+          probability: market.probability,
         });
       } else {
         const res = await fetch('/api/ai/verify', {
@@ -262,6 +317,8 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
             sourceUrl,
             sourceText,
             committedDirection: lockedDirection ?? '',
+            mode,
+            probability: market.probability,
           }),
         });
         const data = await res.json();
@@ -273,8 +330,12 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
       if (result.submissionNote) {
         setFinalNote(result.submissionNote);
       }
-      if (!lockedDirection && (result.recommendedDirection === 'YES' || result.recommendedDirection === 'NO')) {
-        setFinalSide(result.recommendedDirection);
+      if (!lockedDirection) {
+        if (result.recommendedAction === 'BUY_YES' || result.recommendedDirection === 'YES') {
+          setFinalSide('YES');
+        } else if (result.recommendedAction === 'BUY_NO' || result.recommendedDirection === 'NO') {
+          setFinalSide('NO');
+        }
       }
     } catch (err) {
       setVerifyError(err instanceof Error ? err.message : 'Evidence verification failed');
@@ -283,8 +344,27 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
     }
   };
 
-  const directionConflict = Boolean(lockedDirection && lockedDirection !== finalSide);
-  const marketSlotsFull = slotsUsed >= 3;
+  const directionConflict = Boolean(isDelphiMode && lockedDirection && lockedDirection !== finalSide);
+  const marketSlotsFull = isDelphiMode && slotsUsed >= 3;
+
+  const activeTokenId =
+    market.platform === 'polymarket'
+      ? finalSide === 'YES'
+        ? market.yesTokenId
+        : market.noTokenId
+      : undefined;
+
+  const parsedPrice = Math.min(0.99, Math.max(0.01, Number(limitPrice) || 0.5));
+  const parsedSizeUsdc = Math.max(1, Number(sizeUsdc) || 10);
+  const estShares = parsedSizeUsdc / parsedPrice;
+  const maxPayout = estShares * 1.0;
+
+  const impliedEdgePts =
+    verification?.fairProbability !== undefined
+      ? finalSide === 'YES'
+        ? verification.fairProbability - parsedPrice * 100
+        : 100 - verification.fairProbability - parsedPrice * 100
+      : null;
 
   const buildDossierObject = (): EvidenceDossier => ({
     id: `dos-${Date.now()}`,
@@ -292,6 +372,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
     marketId: market.id,
     marketAddress: marketKey,
     platform: market.platform,
+    kind: isDelphiMode ? 'delphi_evidence' : 'trade_signal',
     question: market.question,
     cutoffTime: market.cutoffTime,
     side: finalSide,
@@ -303,61 +384,105 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
     aiEngine,
     modelUsed: aiEngine === 'pollinations-byop' ? selectedPolliModel : 'gemini-4-hydrogen',
     status: 'ready',
+    tokenId: activeTokenId,
+    limitPrice: !isDelphiMode ? parsedPrice : undefined,
+    sizeUsdc: !isDelphiMode ? parsedSizeUsdc : undefined,
+    fairProbability: verification?.fairProbability,
+    negRisk: market.negRisk,
   });
 
   const handleSaveToLedger = () => {
     if (!finalNote.trim() || directionConflict || marketSlotsFull) return;
     const dossier = buildDossierObject();
     onSaveDossier(dossier);
-    setSavedFeedback('Dossier saved to local ledger.');
+    setSavedFeedback(
+      isDelphiMode ? 'Delphi dossier saved to ledger.' : 'Trade signal saved to ledger.'
+    );
   };
 
   const handleDownloadJson = () => {
     if (!finalNote.trim()) return;
     const dossier = buildDossierObject();
-    downloadTextFile(
-      'evidence-dossier.json',
-      JSON.stringify(
-        {
-          marketAddress: dossier.marketAddress,
-          side: dossier.side,
-          note: dossier.note,
-          links: dossier.links,
-          sha256: dossier.sha256,
-          platform: dossier.platform,
-          question: dossier.question,
-          cutoffTime: dossier.cutoffTime,
-          sourceDate: dossier.sourceDate,
-          verbatimQuote: dossier.verbatimQuote,
-          createdAt: dossier.createdAt,
-        },
-        null,
-        2
-      ),
-      'application/json'
-    );
+    if (isDelphiMode) {
+      downloadTextFile(
+        'evidence-dossier.json',
+        JSON.stringify(
+          {
+            marketAddress: dossier.marketAddress,
+            side: dossier.side,
+            note: dossier.note,
+            links: dossier.links,
+            sha256: dossier.sha256,
+            platform: dossier.platform,
+            question: dossier.question,
+            cutoffTime: dossier.cutoffTime,
+            sourceDate: dossier.sourceDate,
+            verbatimQuote: dossier.verbatimQuote,
+            createdAt: dossier.createdAt,
+          },
+          null,
+          2
+        ),
+        'application/json'
+      );
+    } else {
+      downloadTextFile(
+        'polymarket-order.json',
+        JSON.stringify(
+          {
+            conditionId: dossier.marketAddress,
+            tokenId: dossier.tokenId || '',
+            side: 'BUY',
+            outcome: dossier.side,
+            price: dossier.limitPrice,
+            sizeUsdc: dossier.sizeUsdc,
+            shares: Number(estShares.toFixed(2)),
+            negRisk: Boolean(dossier.negRisk),
+            tickSize: market.tickSize || '0.01',
+            fairProbability: dossier.fairProbability,
+            thesis: dossier.note,
+            links: dossier.links,
+            sha256: dossier.sha256,
+            createdAt: dossier.createdAt,
+          },
+          null,
+          2
+        ),
+        'application/json'
+      );
+    }
   };
 
   const handleDownloadMarkdown = () => {
     if (!finalNote.trim()) return;
     const dossier = buildDossierObject();
     const md = [
-      `# Primary Evidence Brief`,
+      `# ${isDelphiMode ? 'Delphi Primary Evidence Brief' : 'Market Alpha Research Brief'}`,
+      `- **Platform**: ${dossier.platform}`,
       `- **Market**: ${dossier.question}`,
-      `- **Market Address / ID**: ${dossier.marketAddress}`,
-      `- **Direction**: ${dossier.side}`,
+      `- **Market Address / Condition ID**: ${dossier.marketAddress}`,
+      `- **Direction / Outcome**: ${dossier.side}`,
+      !isDelphiMode && dossier.fairProbability !== undefined
+        ? `- **Estimated Fair Probability**: ${dossier.fairProbability.toFixed(1)}% (Market Price: $${parsedPrice.toFixed(2)})`
+        : '',
       `- **Source URL**: ${dossier.links[0] || 'N/A'}`,
       `- **Source Date**: ${dossier.sourceDate}`,
       `- **Extracted At**: ${dossier.createdAt}`,
       `- **SHA-256**: ${dossier.sha256}`,
       ``,
-      `## Submission Note`,
+      `## ${isDelphiMode ? 'Submission Note' : 'Research Thesis'}`,
       dossier.note,
       ``,
       `## Verbatim Primary Quote`,
       `> ${dossier.verbatimQuote || 'See source text.'}`,
-    ].join('\n');
-    downloadTextFile('evidence-attachment.md', md, 'text/markdown');
+    ]
+      .filter(Boolean)
+      .join('\n');
+    downloadTextFile(
+      isDelphiMode ? 'evidence-attachment.md' : 'market-research-brief.md',
+      md,
+      'text/markdown'
+    );
   };
 
   const handlePlayAudioBrief = async () => {
@@ -375,7 +500,6 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
         const audio = new Audio(url);
         await audio.play();
       } catch {
-        // Fallback to browser synthesis
         if ('speechSynthesis' in window) {
           window.speechSynthesis.cancel();
           window.speechSynthesis.speak(new SpeechSynthesisUtterance(script));
@@ -401,7 +525,9 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span className="font-medium text-slate-700 capitalize">{market.platform}</span>
               <span aria-hidden="true">·</span>
-              <span>{market.category || 'Prediction Market'}</span>
+              <span>
+                {isDelphiMode ? 'Delphi Evidence Mining' : 'Fair-Odds & Trading Alpha'}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">Cutoff {market.cutoffTime}</span>
               {market.address && (
@@ -442,7 +568,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
           </div>
         </div>
 
-        {/* Engine & Guardrail Bar */}
+        {/* Engine & Mode Bar */}
         <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
@@ -461,7 +587,11 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                 type="button"
                 disabled={!polliApiKey}
                 onClick={() => setAiEngine('pollinations-byop')}
-                title={polliApiKey ? 'Use your connected Pollinations Pay balance' : 'Connect Pollinations Pay in the top bar first'}
+                title={
+                  polliApiKey
+                    ? 'Use your connected Pollinations Pay balance'
+                    : 'Connect Pollinations Pay in the top bar first'
+                }
                 className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   aiEngine === 'pollinations-byop'
                     ? 'bg-white text-slate-900 shadow-xs'
@@ -486,21 +616,67 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                 ))}
               </select>
             )}
-          </div>
 
-          <div className="flex items-center gap-3 text-xs">
-            <span className="text-slate-600 tabular-nums">
-              Market Slots: <strong className="font-mono text-slate-900">{slotsUsed}/3</strong>
-            </span>
-            {lockedDirection && (
-              <>
-                <span className="text-slate-300">·</span>
-                <span className="font-medium text-blue-700">
-                  Direction Locked: {lockedDirection}
-                </span>
-              </>
+            {market.platform === 'custom' && (
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+                <button
+                  type="button"
+                  onClick={() => setCustomWorkflowMode('delphi')}
+                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
+                    customWorkflowMode === 'delphi'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Delphi Mode
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomWorkflowMode('trading')}
+                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
+                    customWorkflowMode === 'trading'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Trading Mode
+                </button>
+              </div>
             )}
           </div>
+
+          {isDelphiMode ? (
+            <div className="flex items-center gap-3 text-xs">
+              <span className="text-slate-600 tabular-nums">
+                Market Slots: <strong className="font-mono text-slate-900">{slotsUsed}/3</strong>
+              </span>
+              {lockedDirection && (
+                <>
+                  <span className="text-slate-300">·</span>
+                  <span className="font-medium text-blue-700">
+                    Direction Locked: {lockedDirection}
+                  </span>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 text-xs text-slate-600 font-mono tabular-nums">
+              {market.platform === 'polymarket' ? (
+                bookLoading ? (
+                  <span>Loading CLOB book...</span>
+                ) : orderBook ? (
+                  <span>
+                    CLOB {finalSide}: Bid {orderBook.bestBid?.toFixed(2) ?? '—'} · Ask{' '}
+                    {orderBook.bestAsk?.toFixed(2) ?? '—'}
+                  </span>
+                ) : (
+                  <span>CLOB Ready</span>
+                )
+              ) : (
+                <span>Fair-Odds Alpha Mode</span>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
@@ -509,10 +685,14 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              01. Primary-Source Hunt Plan
+              {isDelphiMode
+                ? '01. Primary-Source Hunt Plan'
+                : '01. Resolution Criteria & Catalyst Hunt'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Extract exact resolution criteria and target institutional primary sources instead of secondary news.
+              {isDelphiMode
+                ? 'Extract exact resolution criteria and target institutional primary sources instead of secondary news.'
+                : 'Identify the authoritative resolution source and unpriced institutional data before market odds reprice.'}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -570,7 +750,10 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
               </div>
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-md">
                 {plan.primarySearchQueries.map((q, idx) => (
-                  <div key={idx} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div
+                    key={idx}
+                    className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
                     <div className="space-y-0.5">
                       <div className="text-xs font-medium text-slate-900 font-mono">
                         {q.query}
@@ -644,14 +827,18 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
         )}
       </section>
 
-      {/* Step 2: Source Verification & Fact Extraction */}
+      {/* Step 2: Source Verification & Fact / Fair-Odds Extraction */}
       <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
-            02. Source Verification & Fact Extraction
+            {isDelphiMode
+              ? '02. Source Verification & Fact Extraction'
+              : '02. Source Verification & Fair-Probability Edge'}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Fetch a primary source URL or paste raw institutional text to verify cutoff freshness and extract a verbatim quote.
+            {isDelphiMode
+              ? 'Fetch a primary source URL or paste raw institutional text to verify cutoff freshness and extract a verbatim quote.'
+              : 'Verify primary evidence and estimate fair probability compared against current market odds.'}
           </p>
         </div>
 
@@ -695,7 +882,9 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
 
         <div className="flex items-center justify-between gap-3">
           <span className="text-[11px] text-slate-500">
-            Checks primary-source authenticity, cutoff timestamp, and calculation ban.
+            {isDelphiMode
+              ? 'Checks primary-source authenticity, cutoff timestamp, and calculation ban.'
+              : 'Evaluates source authenticity and estimates fair YES probability vs market price.'}
           </span>
           <button
             type="button"
@@ -705,10 +894,12 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
           >
             {verifying ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
+            ) : isDelphiMode ? (
               <ShieldCheck className="w-3.5 h-3.5" />
+            ) : (
+              <TrendingUp className="w-3.5 h-3.5" />
             )}
-            <span>Verify Evidence</span>
+            <span>{isDelphiMode ? 'Verify Evidence' : 'Verify & Estimate Edge'}</span>
           </button>
         </div>
 
@@ -740,10 +931,40 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
                 )}
               </div>
               <div className="text-[11px] text-slate-600 font-mono">
-                Source Date: {verification.sourceDate} · Primary: {verification.isPrimarySource ? 'Yes' : 'No'} · Cutoff Valid: {verification.isWithinCutoff ? 'Yes' : 'No'}
+                Source Date: {verification.sourceDate} · Primary:{' '}
+                {verification.isPrimarySource ? 'Yes' : 'No'} · Cutoff Valid:{' '}
+                {verification.isWithinCutoff ? 'Yes' : 'No'}
               </div>
             </div>
-            <p className="text-xs text-slate-700 leading-relaxed">{verification.verdictReason}</p>
+
+            {!isDelphiMode && verification.fairProbability !== undefined && (
+              <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-md text-xs">
+                <div>
+                  <div className="text-slate-500">Market YES Price</div>
+                  <div className="font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                    {market.probability.toFixed(1)}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Estimated Fair YES</div>
+                  <div className="font-mono font-semibold tabular-nums text-blue-700 mt-0.5">
+                    {verification.fairProbability.toFixed(1)}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Signal Action</div>
+                  <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                    {verification.recommendedAction || 'PASS'}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <p className="text-xs text-slate-700 leading-relaxed">
+              {!isDelphiMode && verification.edgeThesis
+                ? verification.edgeThesis
+                : verification.verdictReason}
+            </p>
             {verification.verbatimQuote && (
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-800 italic">
                 "{verification.verbatimQuote}"
@@ -753,15 +974,23 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
         )}
       </section>
 
-      {/* Step 3: SHA-256 Dossier Packager & Export */}
+      {/* Step 3: Separated Execution Package (Delphi Dossier vs Polymarket CLOB / Trade Signal) */}
       <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              03. SHA-256 Dossier Packager
+              {isDelphiMode
+                ? '03. Delphi SHA-256 Dossier Packager'
+                : market.platform === 'polymarket'
+                  ? '03. Polymarket CLOB Order & Signal Packager'
+                  : '03. Trade Signal & Research Brief Packager'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Lock your submission direction, compute the deterministic SHA-256 fingerprint, and export for `/agent` CLI.
+              {isDelphiMode
+                ? 'Lock your submission direction, compute the SHA-256 fingerprint, and export for agent/src/cli.ts.'
+                : market.platform === 'polymarket'
+                  ? 'Configure limit order parameters from live CLOB odds and export polymarket-order.json for your local CLOB CLI (private key stays in agent/.env).'
+                  : 'Package your fair-odds thesis with SHA-256 verification and save to your research ledger.'}
             </p>
           </div>
           <button
@@ -781,7 +1010,9 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-slate-700">Direction:</span>
+            <span className="text-xs font-medium text-slate-700">
+              {isDelphiMode ? 'Direction:' : 'Outcome:'}
+            </span>
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
               {(['YES', 'NO'] as const).map((dir) => (
                 <button
@@ -807,6 +1038,65 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
           )}
         </div>
 
+        {/* Polymarket CLOB Order Inputs (Only shown in Trading Mode) */}
+        {!isDelphiMode && (
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-4 bg-slate-50 border border-slate-200 rounded-md text-xs">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">
+                Limit Price (USDC)
+              </label>
+              <input
+                type="number"
+                min="0.01"
+                max="0.99"
+                step={market.tickSize || '0.01'}
+                value={limitPrice}
+                onChange={(e) => setLimitPrice(e.target.value)}
+                className="w-full px-2.5 py-1.5 font-mono tabular-nums bg-white border border-slate-200 rounded text-slate-900 focus:outline-none focus:border-blue-600"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">
+                Size (USDC)
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={sizeUsdc}
+                onChange={(e) => setSizeUsdc(e.target.value)}
+                className="w-full px-2.5 py-1.5 font-mono tabular-nums bg-white border border-slate-200 rounded text-slate-900 focus:outline-none focus:border-blue-600"
+              />
+            </div>
+            <div>
+              <div className="font-medium text-slate-700 mb-1">Est. Shares / Payout</div>
+              <div className="py-1.5 font-mono tabular-nums text-slate-900">
+                {estShares.toFixed(1)} sh → ${maxPayout.toFixed(2)}
+              </div>
+            </div>
+            <div>
+              <div className="font-medium text-slate-700 mb-1">Implied Edge</div>
+              <div
+                className={`py-1.5 font-mono font-semibold tabular-nums ${
+                  impliedEdgePts !== null && impliedEdgePts > 0
+                    ? 'text-emerald-700'
+                    : 'text-slate-700'
+                }`}
+              >
+                {impliedEdgePts !== null
+                  ? `${impliedEdgePts >= 0 ? '+' : ''}${impliedEdgePts.toFixed(1)} pts`
+                  : 'Run Step 2'}
+              </div>
+            </div>
+            {activeTokenId && (
+              <div className="sm:col-span-4 text-[11px] font-mono text-slate-500 truncate pt-1 border-t border-slate-200">
+                CLOB Token ID ({finalSide}): {activeTokenId} · Tick {market.tickSize || '0.01'} ·{' '}
+                {market.negRisk ? 'NegRisk' : 'Standard CTF'}
+              </div>
+            )}
+          </div>
+        )}
+
         {directionConflict && (
           <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -827,13 +1117,19 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
 
         <div>
           <label className="block text-xs font-medium text-slate-700 mb-1">
-            Final Delphi Submission Note (Dated Fact + Primary Attribution)
+            {isDelphiMode
+              ? 'Final Delphi Submission Note (Dated Fact + Primary Attribution)'
+              : 'Trade Thesis & Primary Evidence Summary'}
           </label>
           <textarea
             rows={3}
             value={finalNote}
             onChange={(e) => setFinalNote(e.target.value)}
-            placeholder="Dated primary-source summary ready for POST /v1/submissions..."
+            placeholder={
+              isDelphiMode
+                ? 'Dated primary-source summary ready for POST /v1/submissions...'
+                : 'Dated primary-source proof justifying your fair-odds estimate...'
+            }
             className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-900 focus:outline-none focus:border-blue-600"
           />
         </div>
@@ -862,7 +1158,9 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export JSON Dossier</span>
+            <span>
+              {isDelphiMode ? 'Export Delphi JSON Dossier' : 'Export Polymarket Order JSON'}
+            </span>
           </button>
 
           <button
@@ -872,7 +1170,7 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5" />
-            <span>Export Attachment (.md)</span>
+            <span>{isDelphiMode ? 'Export Attachment (.md)' : 'Export Research Brief (.md)'}</span>
           </button>
         </div>
       </section>

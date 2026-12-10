@@ -125,11 +125,15 @@ export async function verifyEvidenceViaPollinations(
     sourceUrl: string;
     sourceText: string;
     committedDirection?: string;
+    mode?: 'delphi' | 'trading';
+    probability?: number;
   }
 ): Promise<VerificationResult> {
   const prompt = [
     `Verify whether this text is strong primary-source evidence for the market:`,
+    `Workflow Mode: ${params.mode === 'trading' ? 'Market Trading & Fair-Odds Edge' : 'Delphi Evidence Mining'}`,
     `Question: ${params.question}`,
+    `Current Market YES Odds: ${params.probability ?? 50}%`,
     `Cutoff: ${params.cutoffTime}`,
     `URL: ${params.sourceUrl || 'None'}`,
     params.committedDirection ? `Locked Direction: ${params.committedDirection}` : '',
@@ -146,7 +150,10 @@ export async function verifyEvidenceViaPollinations(
     `  "sourceDate": "string",`,
     `  "verbatimQuote": "string",`,
     `  "submissionNote": "string (max 450 chars, dated primary attribution)",`,
-    `  "briefScript": "string (20-second spoken summary)"`,
+    `  "briefScript": "string (20-second spoken summary)",`,
+    `  "fairProbability": number (0 to 100),`,
+    `  "recommendedAction": "BUY_YES" | "BUY_NO" | "PASS",`,
+    `  "edgeThesis": "string (1-2 sentences comparing fairProbability to market odds)"`,
     `}`,
   ].join('\n');
 

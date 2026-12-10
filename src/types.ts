@@ -2,6 +2,8 @@ export type MarketPlatform = 'delphi' | 'manifold' | 'polymarket' | 'custom';
 
 export type EvidenceDirection = 'YES' | 'NO' | 'NEUTRAL';
 
+export type TradingAction = 'BUY_YES' | 'BUY_NO' | 'PASS';
+
 export interface MarketItem {
   id: string;
   platform: MarketPlatform;
@@ -14,6 +16,21 @@ export interface MarketItem {
   url: string;
   status: 'open' | 'closed' | 'custom';
   category?: string;
+  // Polymarket CLOB metadata
+  yesTokenId?: string;
+  noTokenId?: string;
+  negRisk?: boolean;
+  tickSize?: string;
+  minOrderSize?: number;
+}
+
+export interface PolymarketOrderBook {
+  tokenId: string;
+  bestBid: number | null;
+  bestAsk: number | null;
+  midpoint: number | null;
+  bids: Array<{ price: string; size: string }>;
+  asks: Array<{ price: string; size: string }>;
 }
 
 export interface PrimarySearchQuery {
@@ -52,6 +69,10 @@ export interface VerificationResult {
   verbatimQuote: string;
   submissionNote: string;
   briefScript: string;
+  // Trading-specific edge fields
+  fairProbability?: number;
+  recommendedAction?: TradingAction;
+  edgeThesis?: string;
 }
 
 export interface EvidenceDossier {
@@ -60,6 +81,7 @@ export interface EvidenceDossier {
   marketId: string;
   marketAddress: string;
   platform: MarketPlatform;
+  kind: 'delphi_evidence' | 'trade_signal';
   question: string;
   cutoffTime: string;
   side: 'YES' | 'NO';
@@ -71,6 +93,12 @@ export interface EvidenceDossier {
   aiEngine: 'workspace-gemini' | 'pollinations-byop';
   modelUsed: string;
   status: 'draft' | 'ready' | 'submitted_local';
+  // Optional Polymarket trade signal fields
+  tokenId?: string;
+  limitPrice?: number;
+  sizeUsdc?: number;
+  fairProbability?: number;
+  negRisk?: boolean;
 }
 
 export interface PollinationsModel {

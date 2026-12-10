@@ -1,0 +1,21 @@
+{
+  "name": "proofpulse-agent",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "delphi:check": "tsx src/cli.ts check",
+    "delphi:terms": "tsx src/cli.ts accept-terms",
+    "delphi:scan": "tsx src/cli.ts scan",
+    "delphi:submit": "tsx src/cli.ts submit",
+    "poly:book": "tsx src/polymarket-cli.ts book",
+    "poly:order": "tsx src/polymarket-cli.ts order",
+    "poly:orders": "tsx src/polymarket-cli.ts orders"
+  },
+  "dependencies": {
+    "@polymarket/clob-client": "^4.22.8",
+    "dotenv": "^17.2.3",
+    "ethers": "^5.7.2",
+    "tsx": "^4.21.0"
+  }
+}

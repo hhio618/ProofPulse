@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, Terminal, ExternalLink } from 'lucide-react';
+import { Check, Copy, Terminal, ExternalLink, GitBranch } from 'lucide-react';
 import type { PollinationsModel } from '../types';
 
 interface AgentKitViewProps {
@@ -12,6 +12,7 @@ export const AgentKitView: React.FC<AgentKitViewProps> = ({
   polliTextModels,
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'polymarket' | 'delphi'>('polymarket');
 
   const copyCommand = (id: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -19,7 +20,30 @@ export const AgentKitView: React.FC<AgentKitViewProps> = ({
     setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const cliCommands = [
+  const polymarketCommands = [
+    {
+      id: 'poly-install',
+      label: 'Install Local Agent Dependencies (@polymarket/clob-client + ethers)',
+      cmd: 'cd agent && npm install',
+    },
+    {
+      id: 'poly-book',
+      label: 'Inspect Live Polymarket CLOB Orderbook (Public)',
+      cmd: 'npm --prefix agent run poly:book -- --token <CLOB_TOKEN_ID>',
+    },
+    {
+      id: 'poly-order',
+      label: 'Sign & Post Limit Order from Exported JSON (Uses POLYMARKET_PRIVATE_KEY in agent/.env)',
+      cmd: 'npm --prefix agent run poly:order -- --file polymarket-order.json',
+    },
+    {
+      id: 'poly-orders',
+      label: 'List Open CLOB Orders for Your Wallet',
+      cmd: 'npm --prefix agent run poly:orders',
+    },
+  ];
+
+  const delphiCommands = [
     {
       id: 'skill',
       label: 'Install Gensyn Official Delphi Skill for GitHub Copilot',
@@ -42,28 +66,62 @@ export const AgentKitView: React.FC<AgentKitViewProps> = ({
     },
     {
       id: 'submit',
-      label: 'Submit Exported ProofPulse Dossier with Guardrails',
+      label: 'Submit Exported Delphi Dossier with Guardrails',
       cmd: 'npx tsx agent/src/cli.ts submit --file evidence-dossier.json',
     },
   ];
 
+  const gitBranchCmd = [
+    'git init',
+    'git add . && git commit -m "ProofPulse main (Polymarket + Manifold + Pollinations)"',
+    'git checkout -b hackathon/delphi',
+  ].join('\n');
+
+  const activeCommands = activeTab === 'polymarket' ? polymarketCommands : delphiCommands;
+
   return (
     <div className="space-y-6">
+      {/* CLI Runner Card */}
       <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Local Delphi Evidence Mining CLI
+              Air-Gapped Local Agent CLIs
             </h2>
             <p className="text-xs text-slate-600 mt-1">
-              Your Delphi API key stays strictly in <code className="font-mono">agent/.env</code>. Export any verified dossier from the Workbench and submit safely from your terminal.
+              Private keys (<code className="font-mono">POLYMARKET_PRIVATE_KEY</code> and{' '}
+              <code className="font-mono">DELPHI_API_ACCESS_KEY</code>) stay strictly in{' '}
+              <code className="font-mono">agent/.env</code> and never touch the browser.
             </p>
           </div>
-          <Terminal className="w-5 h-5 text-slate-400 shrink-0" />
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('polymarket')}
+              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'polymarket'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Polymarket CLOB (Main)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('delphi')}
+              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'delphi'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Delphi Arena (Hackathon)
+            </button>
+          </div>
         </div>
 
         <div className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-          {cliCommands.map((item) => (
+          {activeCommands.map((item) => (
             <div
               key={item.id}
               className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -96,42 +154,44 @@ export const AgentKitView: React.FC<AgentKitViewProps> = ({
         </div>
       </section>
 
+      {/* Branching Strategy + Copilot + Pollinations Readiness */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-900">
-            GitHub Copilot Skills Included
-          </h3>
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Git Branch Strategy (Main vs. Hackathon)
+            </h3>
+            <GitBranch className="w-4 h-4 text-slate-400" />
+          </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            This repository ships with native Copilot Custom Instructions and Agent Skills in <code className="font-mono">.github/</code>:
+            When you push this project to GitHub, keep evergreen <strong>Polymarket + Manifold + Pollinations</strong> on <code className="font-mono">main</code>, and isolate competition scripts/submissions on a dedicated <code className="font-mono">hackathon/delphi</code> branch:
           </p>
-          <ul className="space-y-2 text-xs text-slate-700">
-            <li className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
-              <span className="font-mono text-slate-900">.github/copilot-instructions.md</span>
-              <span className="text-slate-500">Security boundaries</span>
-            </li>
-            <li className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
-              <span className="font-mono text-slate-900">.github/instructions/web-pollinations.instructions.md</span>
-              <span className="text-slate-500">BYOP rules</span>
-            </li>
-            <li className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
-              <span className="font-mono text-slate-900">.github/instructions/agent-delphi.instructions.md</span>
-              <span className="text-slate-500">CLI guardrails</span>
-            </li>
-            <li className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
-              <span className="font-mono text-slate-900">/evidence-miner</span>
-              <span className="text-slate-500">Fact verification skill</span>
-            </li>
-            <li className="flex items-start justify-between gap-2">
-              <span className="font-mono text-slate-900">/pollinations-byop</span>
-              <span className="text-slate-500">App Directory audit</span>
-            </li>
-          </ul>
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-md flex items-start justify-between gap-2">
+            <pre className="text-[11px] font-mono text-slate-700 overflow-x-auto">{gitBranchCmd}</pre>
+            <button
+              type="button"
+              onClick={() => copyCommand('git-branch', gitBranchCmd)}
+              className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {copiedId === 'git-branch' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+
+          <div className="pt-2 space-y-1.5 text-xs text-slate-700">
+            <div className="font-semibold text-slate-800">Copilot Skills & Rules Included</div>
+            <div className="font-mono text-[11px] text-slate-600">
+              .github/copilot-instructions.md · agent-delphi · agent-polymarket · web-pollinations · /evidence-miner · /pollinations-byop
+            </div>
+          </div>
         </section>
 
         <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-900">
-            Pollinations.ai App Directory Readiness
-          </h3>
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Pollinations.ai App Directory Readiness
+            </h3>
+            <Terminal className="w-4 h-4 text-slate-400" />
+          </div>
           <ul className="space-y-2 text-xs text-slate-700">
             <li className="flex items-center justify-between border-b border-slate-100 pb-2">
               <span>Pollinations Pay Widget (@pollinations/ui)</span>
@@ -139,7 +199,9 @@ export const AgentKitView: React.FC<AgentKitViewProps> = ({
             </li>
             <li className="flex items-center justify-between border-b border-slate-100 pb-2">
               <span>Visitor Wallet Connection</span>
-              <span className={`font-mono ${polliConnected ? 'text-emerald-700' : 'text-slate-500'}`}>
+              <span
+                className={`font-mono ${polliConnected ? 'text-emerald-700' : 'text-slate-500'}`}
+              >
                 {polliConnected ? 'Connected' : 'Ready (Click Connect)'}
               </span>
             </li>

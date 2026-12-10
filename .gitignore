@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+!agent/.env.example
+agent/ledger.json
+agent/polymarket-ledger.json

@@ -158,9 +158,12 @@ export default function App() {
   };
 
   const qualificationStats = useMemo(() => {
-    const distinctMarkets = new Set(dossiers.map((d) => d.marketAddress || d.marketId)).size;
+    const delphiDossiers = dossiers.filter(
+      (d) => (d.kind ?? 'delphi_evidence') === 'delphi_evidence'
+    );
+    const distinctMarkets = new Set(delphiDossiers.map((d) => d.marketAddress || d.marketId)).size;
     return {
-      total: dossiers.length,
+      total: delphiDossiers.length,
       distinctMarkets,
     };
   }, [dossiers]);

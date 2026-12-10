@@ -55,3 +55,19 @@ export async function fetchMarketsByPlatform(
     message: `Could not reach ${platform} market feed.`,
   };
 }
+
+export async function fetchPolymarketBook(tokenId: string) {
+  const res = await fetch(`/api/markets/polymarket/book/${encodeURIComponent(tokenId)}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.error || `Failed to load orderbook (${res.status})`);
+  }
+  return (await res.json()) as {
+    tokenId: string;
+    bestBid: number | null;
+    bestAsk: number | null;
+    midpoint: number | null;
+    bids: Array<{ price: string; size: string }>;
+    asks: Array<{ price: string; size: string }>;
+  };
+}
