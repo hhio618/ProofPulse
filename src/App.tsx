@@ -1,0 +1,412 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Compass,
+  FolderCheck,
+  Menu,
+  Plus,
+  X,
+} from 'lucide-react';
+import type {
+  EvidenceDossier,
+  MarketItem,
+  MarketPlatform,
+  PollinationsModel,
+} from './types';
+import { fetchMarketsByPlatform } from './services/markets';
+import {
+  fetchPollinationsBalance,
+  fetchPollinationsCatalog,
+} from './services/pollinations';
+import { MarketFeedPanel } from './components/MarketFeedPanel';
+import { WorkbenchView } from './components/WorkbenchView';
+import { LedgerView } from './components/LedgerView';
+import { AgentKitView } from './components/AgentKitView';
+
+type ActiveSection = 'workbench' | 'ledger' | 'kit';
+
+const LEDGER_STORAGE_KEY = 'proofpulse_dossiers_v1';
+
+export default function App() {
+  const [section, setSection] = useState<ActiveSection>('workbench');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const [platform, setPlatform] = useState<MarketPlatform>('delphi');
+  const [markets, setMarkets] = useState<MarketItem[]>([]);
+  const [marketsLoading, setMarketsLoading] = useState(false);
+  const [feedNotice, setFeedNotice] = useState<string | null>(null);
+  const [selectedMarket, setSelectedMarket] = useState<MarketItem | null>(null);
+
+  const [dossiers, setDossiers] = useState<EvidenceDossier[]>(() => {
+    try {
+      const saved = localStorage.getItem(LEDGER_STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as EvidenceDossier[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Pollinations BYOP state
+  const polliConnectRef = useRef<HTMLElement | null>(null);
+  const [polliApiKey, setPolliApiKey] = useState<string | null>(null);
+  const [polliBalance, setPolliBalance] = useState<number | null>(null);
+  const [polliTextModels, setPolliTextModels] = useState<PollinationsModel[]>([]);
+  const [selectedPolliModel, setSelectedPolliModel] = useState('openai/gpt-5.4-nano');
+  const [polliAudioModel, setPolliAudioModel] = useState('openai/tts-1');
+  const [badgeImgFailed, setBadgeImgFailed] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify(dossiers));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [dossiers]);
+
+  // Dynamic Pollinations model catalog discovery (paid_only: false defaults)
+  useEffect(() => {
+    fetchPollinationsCatalog()
+      .then((catalog) => {
+        setPolliTextModels(catalog.textModels);
+        setSelectedPolliModel(catalog.defaultTextModel);
+        setPolliAudioModel(catalog.defaultAudioModel);
+      })
+      .catch(() => {
+        setPolliTextModels([{ id: 'openai/gpt-5.4-nano', paid_only: false }]);
+      });
+  }, []);
+
+  // Listen to <polli-connect> change event
+  useEffect(() => {
+    const el = polliConnectRef.current as (HTMLElement & { apiKey?: string }) | null;
+    if (!el) return;
+
+    const handleChange = async () => {
+      const key = el.apiKey || null;
+      setPolliApiKey(key);
+      if (key) {
+        const bal = await fetchPollinationsBalance(key);
+        setPolliBalance(bal);
+      } else {
+        setPolliBalance(null);
+      }
+    };
+
+    el.addEventListener('change', handleChange);
+    return () => {
+      el.removeEventListener('change', handleChange);
+    };
+  }, []);
+
+  const loadMarkets = useCallback(async (targetPlatform: MarketPlatform) => {
+    if (targetPlatform === 'custom') {
+      setFeedNotice(null);
+      setMarkets([]);
+      return;
+    }
+
+    setMarketsLoading(true);
+    setFeedNotice(null);
+
+    const res = await fetchMarketsByPlatform(targetPlatform);
+    setMarkets(res.markets);
+
+    if (res.sourceStatus !== 'live' || res.markets.length === 0) {
+      if (targetPlatform === 'delphi') {
+        setFeedNotice(
+          res.message
+            ? `Delphi competition feed unavailable (${res.message}). Switch to Manifold, Polymarket, or paste a Custom Claim.`
+            : 'Delphi competition feed returned 0 active markets right now. Switch to Manifold, Polymarket, or paste a Custom Claim.'
+        );
+      } else {
+        setFeedNotice(res.message || `No live markets returned for ${targetPlatform}.`);
+      }
+    } else {
+      setSelectedMarket((prev) =>
+        prev && prev.platform === targetPlatform ? prev : res.markets[0]
+      );
+    }
+
+    setMarketsLoading(false);
+  }, []);
+
+  useEffect(() => {
+    loadMarkets(platform);
+  }, [platform, loadMarkets]);
+
+  const handleSaveDossier = (dossier: EvidenceDossier) => {
+    setDossiers((prev) => [dossier, ...prev]);
+  };
+
+  const handleDeleteDossier = (id: string) => {
+    setDossiers((prev) => prev.filter((d) => d.id !== id));
+  };
+
+  const handleToggleSubmitted = (id: string) => {
+    setDossiers((prev) =>
+      prev.map((d) =>
+        d.id === id
+          ? { ...d, status: d.status === 'submitted_local' ? 'ready' : 'submitted_local' }
+          : d
+      )
+    );
+  };
+
+  const handleOpenCustomClaim = () => {
+    setSection('workbench');
+    setPlatform('custom');
+  };
+
+  const qualificationStats = useMemo(() => {
+    const distinctMarkets = new Set(dossiers.map((d) => d.marketAddress || d.marketId)).size;
+    return {
+      total: dossiers.length,
+      distinctMarkets,
+    };
+  }, [dossiers]);
+
+  const sectionTitle =
+    section === 'workbench'
+      ? 'Evidence Workbench'
+      : section === 'ledger'
+        ? 'Dossier Ledger'
+        : 'Copilot & Agent CLI';
+
+  return (
+    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileNavOpen && (
+        <div
+          onClick={() => setMobileNavOpen(false)}
+          className="fixed inset-0 bg-slate-900/30 z-30 lg:hidden"
+        />
+      )}
+
+      {/* Left Sidebar (256px) */}
+      <aside
+        className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-200 lg:translate-x-0 ${
+          mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div>
+          <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
+            <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+              ProofPulse
+            </span>
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900"
+              aria-label="Close navigation"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <nav className="p-3 space-y-1">
+            <button
+              type="button"
+              onClick={() => {
+                setSection('workbench');
+                setMobileNavOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                section === 'workbench'
+                  ? 'bg-blue-50 text-blue-800 font-semibold'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <Compass className="w-4 h-4 shrink-0" />
+              <span>Evidence Workbench</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSection('ledger');
+                setMobileNavOpen(false);
+              }}
+              className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                section === 'ledger'
+                  ? 'bg-blue-50 text-blue-800 font-semibold'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <FolderCheck className="w-4 h-4 shrink-0" />
+                <span>Dossier Ledger</span>
+              </span>
+              <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                {dossiers.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSection('kit');
+                setMobileNavOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                section === 'kit'
+                  ? 'bg-blue-50 text-blue-800 font-semibold'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <BookOpen className="w-4 h-4 shrink-0" />
+              <span>Copilot & Agent CLI</span>
+            </button>
+          </nav>
+        </div>
+
+        {/* Sidebar Qualification Summary */}
+        <div className="p-4 border-t border-slate-200 space-y-2.5 text-xs">
+          <div className="font-semibold text-slate-800">Delphi Qualification</div>
+          <div className="space-y-1.5 text-slate-600">
+            <div className="flex items-center justify-between">
+              <span>Dossiers</span>
+              <span className="font-mono tabular-nums text-slate-900">
+                {qualificationStats.total} / 10
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>Markets</span>
+              <span className="font-mono tabular-nums text-slate-900">
+                {qualificationStats.distinctMarkets} / 3
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>Rate Cap</span>
+              <span className="font-mono tabular-nums text-slate-900">5 / hr</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar Contract: Breadcrumb on left, Primary actions on right */}
+        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden p-1.5 text-slate-600 hover:text-slate-900"
+              aria-label="Open navigation"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 text-sm truncate">
+              <span className="text-slate-400 hidden sm:inline">ProofPulse</span>
+              <span className="text-slate-300 hidden sm:inline">/</span>
+              <span className="font-semibold text-slate-900 whitespace-nowrap">
+                {sectionTitle}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            {polliApiKey && polliBalance !== null && (
+              <span className="hidden md:inline text-xs font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                {polliBalance.toFixed(2)} Pollen
+              </span>
+            )}
+            <polli-connect
+              ref={polliConnectRef}
+              app-key="pk_proofpulse"
+              budget="10"
+              expiry="7"
+            />
+            <button
+              type="button"
+              onClick={handleOpenCustomClaim}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Custom Claim</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Viewport */}
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+          {section === 'workbench' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-4 lg:h-[calc(100vh-11rem)] lg:sticky lg:top-6">
+                <MarketFeedPanel
+                  platform={platform}
+                  onPlatformChange={setPlatform}
+                  markets={markets}
+                  loading={marketsLoading}
+                  feedNotice={feedNotice}
+                  selectedMarket={selectedMarket}
+                  onSelectMarket={(m) => setSelectedMarket(m)}
+                  onRefresh={() => loadMarkets(platform)}
+                  onCreateCustomMarket={(m) => setSelectedMarket(m)}
+                  dossiers={dossiers}
+                />
+              </div>
+              <div className="lg:col-span-8">
+                <WorkbenchView
+                  market={selectedMarket}
+                  dossiers={dossiers}
+                  polliApiKey={polliApiKey}
+                  polliTextModels={polliTextModels}
+                  selectedPolliModel={selectedPolliModel}
+                  onSelectPolliModel={setSelectedPolliModel}
+                  polliAudioModel={polliAudioModel}
+                  onSaveDossier={handleSaveDossier}
+                  onOpenCustomClaim={handleOpenCustomClaim}
+                />
+              </div>
+            </div>
+          )}
+
+          {section === 'ledger' && (
+            <LedgerView
+              dossiers={dossiers}
+              onDeleteDossier={handleDeleteDossier}
+              onToggleSubmitted={handleToggleSubmitted}
+            />
+          )}
+
+          {section === 'kit' && (
+            <AgentKitView
+              polliConnected={Boolean(polliApiKey)}
+              polliTextModels={polliTextModels}
+            />
+          )}
+        </main>
+
+        {/* Footer with Required Pollinations Attribution Badge */}
+        <footer className="bg-white border-t border-slate-200 px-6 py-4">
+          <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+            <div>
+              ProofPulse · MIT License · Pollinations Pay uses your own Pollen balance when connected.
+            </div>
+            <a
+              href="https://pollinations.ai/?ref=badge"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center shrink-0 hover:opacity-90 transition-opacity"
+            >
+              {!badgeImgFailed ? (
+                <img
+                  src="https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg"
+                  alt="Made with pollinations.ai"
+                  referrerPolicy="no-referrer"
+                  onError={() => setBadgeImgFailed(true)}
+                  className="h-6 w-auto"
+                />
+              ) : (
+                <span className="font-medium text-slate-700 hover:underline">
+                  Made with pollinations.ai
+                </span>
+              )}
+            </a>
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}

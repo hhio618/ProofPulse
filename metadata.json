@@ -1,0 +1,6 @@
+{
+  "name": "ProofPulse",
+  "description": "Prediction market primary-source evidence workbench for Delphi, Manifold, and Polymarket with SHA-256 dossier verification and Pollinations Pay support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
