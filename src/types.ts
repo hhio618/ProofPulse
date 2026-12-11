@@ -90,7 +90,7 @@ export interface EvidenceDossier {
   verbatimQuote: string;
   sourceDate: string;
   sha256: string;
-  aiEngine: 'workspace-gemini' | 'pollinations-byop';
+  aiEngine: 'pollinations-byop' | 'delphi-cli';
   modelUsed: string;
   status: 'draft' | 'ready' | 'submitted_local';
   // Optional Polymarket trade signal fields
@@ -106,5 +106,7 @@ export interface PollinationsModel {
   name?: string;
   type?: string;
   paid_only?: boolean;
+  community?: boolean;
+  capabilities?: string[];
   pricing?: Record<string, unknown>;
 }

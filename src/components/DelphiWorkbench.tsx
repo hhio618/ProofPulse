@@ -16,12 +16,12 @@ import type {
   HuntPlanResult,
   LiveHuntResult,
   MarketItem,
-  PollinationsModel,
   VerificationResult,
 } from '../types';
 import {
   generateAudioBriefViaPollinations,
   generatePlanViaPollinations,
+  liveHuntViaPollinations,
   verifyEvidenceViaPollinations,
 } from '../services/pollinations';
 import { computeDossierSha256, downloadTextFile } from '../utils/crypto';
@@ -29,9 +29,9 @@ import { computeDossierSha256, downloadTextFile } from '../utils/crypto';
 interface DelphiWorkbenchProps {
   market: MarketItem;
   dossiers: EvidenceDossier[];
-  aiEngine: 'workspace-gemini' | 'pollinations-byop';
   polliApiKey: string | null;
   selectedPolliModel: string;
+  polliSearchModel: string;
   polliAudioModel: string;
   onSaveDossier: (dossier: EvidenceDossier) => void;
   engineBar: React.ReactNode;
@@ -40,9 +40,9 @@ interface DelphiWorkbenchProps {
 export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
   market,
   dossiers,
-  aiEngine,
   polliApiKey,
   selectedPolliModel,
+  polliSearchModel,
   polliAudioModel,
   onSaveDossier,
   engineBar,
@@ -141,28 +141,15 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
   const marketSlotsFull = slotsUsed >= 3;
 
   const handleGeneratePlan = async () => {
+    if (!polliApiKey) {
+      setPlanError('Connect Pollinations Pay in the top bar to generate a research plan.');
+      return;
+    }
     setPlanLoading(true);
     setPlanError(null);
     try {
-      if (aiEngine === 'pollinations-byop' && polliApiKey) {
-        const result = await generatePlanViaPollinations(polliApiKey, selectedPolliModel, market);
-        setPlan(result);
-      } else {
-        const res = await fetch('/api/ai/plan', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            question: market.question,
-            description: market.description,
-            cutoffTime: market.cutoffTime,
-            probability: market.probability,
-            platform: market.platform,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to generate plan');
-        setPlan(data as HuntPlanResult);
-      }
+      const result = await generatePlanViaPollinations(polliApiKey, selectedPolliModel, market);
+      setPlan(result);
     } catch (err) {
       setPlanError(err instanceof Error ? err.message : 'Unable to generate research plan');
     } finally {
@@ -171,22 +158,24 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
   };
 
   const handleLiveHunt = async () => {
+    if (!polliApiKey) {
+      setHuntError('Connect Pollinations Pay in the top bar to run a live web search.');
+      return;
+    }
     setHuntLoading(true);
     setHuntError(null);
     try {
       const queries = plan?.primarySearchQueries?.map((q) => q.query) ?? [];
-      const res = await fetch('/api/ai/hunt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const result = await liveHuntViaPollinations(
+        polliApiKey,
+        polliSearchModel || selectedPolliModel,
+        {
           question: market.question,
           cutoffTime: market.cutoffTime,
           queries,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Live web hunt failed');
-      setHuntResult(data as LiveHuntResult);
+        }
+      );
+      setHuntResult(result);
     } catch (err) {
       setHuntError(err instanceof Error ? err.message : 'Live web search failed');
     } finally {
@@ -218,39 +207,23 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
 
   const handleVerifyEvidence = async () => {
     if (!sourceText.trim()) return;
+    if (!polliApiKey) {
+      setVerifyError('Connect Pollinations Pay in the top bar to verify evidence.');
+      return;
+    }
     setVerifying(true);
     setVerifyError(null);
     setSavedFeedback(null);
     try {
-      let result: VerificationResult;
-      if (aiEngine === 'pollinations-byop' && polliApiKey) {
-        result = await verifyEvidenceViaPollinations(polliApiKey, selectedPolliModel, {
-          question: market.question,
-          cutoffTime: market.cutoffTime,
-          sourceUrl,
-          sourceText,
-          committedDirection: lockedDirection ?? undefined,
-          mode: 'delphi',
-          probability: market.probability,
-        });
-      } else {
-        const res = await fetch('/api/ai/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            question: market.question,
-            cutoffTime: market.cutoffTime,
-            sourceUrl,
-            sourceText,
-            committedDirection: lockedDirection ?? '',
-            mode: 'delphi',
-            probability: market.probability,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Verification failed');
-        result = data as VerificationResult;
-      }
+      const result = await verifyEvidenceViaPollinations(polliApiKey, selectedPolliModel, {
+        question: market.question,
+        cutoffTime: market.cutoffTime,
+        sourceUrl,
+        sourceText,
+        committedDirection: lockedDirection ?? undefined,
+        mode: 'delphi',
+        probability: market.probability,
+      });
 
       setVerification(result);
       if (result.submissionNote) {
@@ -281,9 +254,9 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
     verbatimQuote: verification?.verbatimQuote || '',
     sourceDate: verification?.sourceDate || 'Unspecified',
     sha256: sha256Hash,
-    aiEngine,
-    modelUsed: aiEngine === 'pollinations-byop' ? selectedPolliModel : 'gemini-4-hydrogen',
-    status: 'ready',
+    aiEngine: 'pollinations-byop',
+    modelUsed: selectedPolliModel,
+    status: 'draft',
   });
 
   const handleSaveToLedger = () => {
@@ -292,8 +265,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
     setSavedFeedback('Delphi dossier saved to local ledger.');
   };
 
-  const activeModelName =
-    aiEngine === 'pollinations-byop' ? selectedPolliModel : 'gemini-4-hydrogen';
+  const activeModelName = selectedPolliModel;
 
   const handleDownloadJson = () => {
     if (!finalNote.trim()) return;
@@ -314,10 +286,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
           sourceDate: dossier.sourceDate,
           verbatimQuote: dossier.verbatimQuote,
           ...(cleanAgentId ? { agentId: cleanAgentId } : {}),
-          agentHarness:
-            aiEngine === 'pollinations-byop'
-              ? 'proofpulse-pollinations-ui'
-              : 'proofpulse-workspace-ui',
+          agentHarness: 'proofpulse-pollinations-ui',
           agentModel: activeModelName,
           createdAt: dossier.createdAt,
         },
@@ -356,7 +325,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
       `${market.question}. Current market probability is ${market.probability.toFixed(1)} percent. ${finalNote}`;
     if (!script.trim()) return;
 
-    if (polliApiKey && aiEngine === 'pollinations-byop') {
+    if (polliApiKey) {
       setAudioLoading(true);
       try {
         if (audioUrl) URL.revokeObjectURL(audioUrl);
@@ -390,7 +359,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span className="font-semibold text-blue-700">Delphi Evidence Mining</span>
               <span aria-hidden="true">·</span>
-              <span>{market.category || 'Arena Market'}</span>
+              <span>{market.category || 'Delphi Market'}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">Cutoff {market.cutoffTime}</span>
               {market.address && (
@@ -467,7 +436,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
             <button
               type="button"
               onClick={handleGeneratePlan}
-              disabled={planLoading}
+              disabled={planLoading || !polliApiKey}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {planLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -476,7 +445,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
             <button
               type="button"
               onClick={handleLiveHunt}
-              disabled={huntLoading}
+              disabled={huntLoading || !polliApiKey}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {huntLoading ? (
@@ -649,7 +618,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
           <button
             type="button"
             onClick={handleVerifyEvidence}
-            disabled={verifying || !sourceText.trim()}
+            disabled={verifying || !sourceText.trim() || !polliApiKey}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {verifying ? (

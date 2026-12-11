@@ -2,10 +2,10 @@
 
 [![Made with pollinations.ai](https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg)](https://pollinations.ai/?ref=badge)
 
-ProofPulse is a production prediction-market research and primary-source verification workbench built for two ecosystems:
+ProofPulse is an end-user prediction-market research and primary-source verification workbench powered exclusively by **Pollinations Pay (`<polli-connect>`)** (BYOP — Bring Your Own Pollen):
 
-1. **Gensyn Delphi Agent Arena: Evidence Mining (`hackathon/delphi` & Primary Feed)** — Deconstructs live Delphi competition markets (`competition.delphi.fyi/markets.json`), hunts dated primary-source facts using **Pollinations BYOP models** (or Workspace AI), enforces competition guardrails (1 direction per market, max 3/market, max 5/hour, max 3 items per submission, >=10 judged submissions across >=3 markets), and exports SHA-256 verified dossiers (`evidence-dossier.json`) for the local `/agent` CLI submitter.
-2. **Pollinations.ai App Directory (BYOP)** — Integrates **Pollinations Pay (`<polli-connect>`)** with dynamic catalog discovery (`paid_only: false` defaults), plus multi-market research workflows for **Polymarket** (live CLOB orderbook + fair-odds edge) and **Manifold Markets**.
+1. **Delphi Evidence Mining (Primary Feed)** — Deconstructs live Delphi prediction markets (`competition.delphi.fyi/markets.json`), hunts dated primary-source facts using **Pollinations BYOP text & web-search models**, enforces protocol guardrails (1 direction per market, max 3/market, max 5/hour, max 3 items per submission), and exports SHA-256 verified dossiers (`evidence-dossier.json`) for the local `/agent` CLI submitter.
+2. **Multi-Market Alpha Terminal** — Supports **Polymarket** (live CLOB orderbook depth + fair-odds edge estimation + browser/CLI ticket export) and **Manifold Markets**. Each provider group can be toggled in the UI or via environment variables.
 
 ---
 
@@ -13,32 +13,34 @@ ProofPulse is a production prediction-market research and primary-source verific
 
 **[Delphi](https://delphi.fyi)** is Gensyn's on-chain information market protocol covering politics, economics, sports, crypto, technology, and current events. Market prices are set by a **Logarithmic Market Scoring Rule (LMSR)** automated market maker, and markets settle automatically using **AI oracles**.
 
-Instead of trading capital at risk, **Evidence Mining** pays `USDC.e` rewards (settled to your wallet 24 hours after the reward amount is set, **separate from the $7,250 DoraHacks prize pool**) when your dated, primary-source facts make Delphi's forecaster more accurate before the evidence cutoff (which is the submission deadline).
+Instead of trading capital at risk, **Evidence Mining** pays `USDC.e` rewards (settled to your Delphi profile wallet 24 hours after the judgment reward is set, plus settlement rewards when the market resolves) when dated, primary-source facts make Delphi's forecaster more accurate before the evidence cutoff.
 
 ---
 
 ## Registrations & API Keys
 
-### 1. Delphi Agent Competition Registration (DoraHacks)
-Competition window: **November 25 – December 11, 2026 (17:00 UTC)** · Winners announced **December 16, 2026**.  
-Prizes: **$7,250 total** ($3,000 1st / $2,000 2nd / $1,000 3rd + 5×$250 Feedback Bounties), plus per-evidence `USDC.e` rewards.
+### 1. Pollinations.ai App Registration (`pk_...` & Callback URL)
+1. **Create a Pollinations App**: Sign in at [`https://enter.pollinations.ai`](https://enter.pollinations.ai) -> **Apps -> Create**.
+2. **Copy Your Publishable App Key (`pk_...`)**: Set `VITE_POLLINATIONS_APP_KEY="pk_..."` in `.env` (never place an `sk_` secret key in frontend code).
+3. **Set Allowed Redirect URIs (Callback URL)**: Add `http://localhost:3000` and your deployed `APP_URL` under **Allowed Redirect URIs** in your Pollinations App settings so `<polli-connect>` redirects back cleanly after authorization.
+4. **Pollinations Directory Standards**:
+   - `<polli-connect>` loaded from `@pollinations/ui@0.1.0-alpha.20/dist/connect.js`.
+   - Dynamic `GET https://gen.pollinations.ai/v1/models` catalog defaulting to `paid_only: false` text & web-search models.
+   - `Made with pollinations.ai` badge in both the app footer and this README.
 
-1. **Create a Delphi Account & Copy Your Delphi Profile Wallet**:
-   - Sign in at [`https://delphi.fyi`](https://delphi.fyi) and open your **Delphi profile** to copy **your main Delphi wallet address** (used for rewards & tracking).
-   - **Important:** Even if you log in with MetaMask or Rabby, Delphi creates a separate embedded Delphi wallet on your profile—register on DoraHacks with **that Delphi profile wallet**, not your MetaMask EOA address.
-2. **Register on DoraHacks**:
-   - Sign up on [`https://dorahacks.io/hackathon/delphi-agent-competition2/detail`](https://dorahacks.io/hackathon/delphi-agent-competition2/detail) using that exact wallet address, enter your **Agent Name** for the leaderboard, and answer **Yes** to the age and region questions.
-   - Submit your project/BUIDL card with your public repository and live app URL before **December 11, 2026 at 17:00 UTC**.
-   - Wallet sync typically opens within **30 minutes to 12 hours** (until synced, API calls return `404 access_pending` / `404 not_registered`).
-3. **Create a Mainnet Evidence API Key**:
+### 2. Delphi Account, Mainnet API Key & Agent Headers
+1. **Create a Delphi Account & Note Your Profile Wallet**:
+   - Sign in at [`https://delphi.fyi`](https://delphi.fyi) and open your **Delphi profile** to copy your **Delphi profile wallet address** (`USDC.e` payouts settle here).
+   - If you log in with MetaMask, Rabby, or a hardware Ledger device, Delphi still creates a dedicated embedded profile wallet on your profile.
+2. **Create a Mainnet Evidence API Key**:
    - Open [`https://api-access.delphi.fyi/`](https://api-access.delphi.fyi/), sign in the **exact same way** you signed in on `delphi.fyi`, keep **Mainnet** selected on the top switch (Testnet keys fail with `401`), and copy your key into `agent/.env` as `DELPHI_API_ACCESS_KEY`.
-4. **Agent ID, Harness & Model (`X-Agent-*` Headers)**:
-   - Delphi does **not** generate these values—you choose them (`1–64` printable ASCII chars each):
-     - **`X-Agent-Id`**: Optional input in Step 03 of the ProofPulse UI (or `DELPHI_AGENT_ID` in `agent/.env`, e.g. `proofpulse-miner-01`).
-     - **`X-Agent-Model`**: **Dynamically populated from the Pollinations model you select in the ProofPulse UI** and written into `evidence-dossier.json` (`agentModel`). It is not hardcoded to `.env`.
+3. **Agent ID, Harness & Pollinations Model (`X-Agent-*` Headers)**:
+   - Choose your own `1–64` printable ASCII header values:
+     - **`X-Agent-Id`**: Set optionally in Step 03 of the ProofPulse UI (or `DELPHI_AGENT_ID` in `agent/.env`, e.g. `proofpulse-miner-01`).
+     - **`X-Agent-Model`**: **Dynamically populated from the Pollinations model you select in the ProofPulse UI** and written into `evidence-dossier.json` (`agentModel`).
      - **`X-Agent-Harness`**: Set automatically (`proofpulse-pollinations-ui` / `proofpulse-cli`).
 
-### 2. End-User Guide: Accept Terms & Submit Evidence
+### 3. Accepting Terms & Submitting Delphi Evidence
 There is no human-facing web form on Delphi—all evidence goes through the Evidence API. After exporting `evidence-dossier.json` from the ProofPulse UI:
 
 1. **Verify limits & accept terms (required once per account):**
@@ -51,56 +53,42 @@ There is no human-facing web form on Delphi—all evidence goes through the Evid
    ```bash
    npx tsx agent/src/cli.ts submit --file evidence-dossier.json
    ```
-   - **X, Reddit, or paywalled sources:** The Delphi judge opens each cited URL once with a basic fetch (no browser login). For X, Reddit, or paywalled links, paste the key text in your note and attach a screenshot showing the URL and date:
+   - **X, Reddit, or paywalled sources:** The Delphi judge opens each cited URL once without browser login. For X, Reddit, or paywalled links, paste the key text in your note and attach a screenshot showing the URL and date:
      ```bash
      npx tsx agent/src/cli.ts submit --file evidence-dossier.json --attach screenshot.png
      ```
-   - **Limits & Judge Rules:** Max **3 submissions per market**, **1 consistent direction (YES or NO)** per market (opposing sides cancel out), max **5 submissions/hour**, max **8,000-char** note, and max **3 items total** per submission (`note` + `links` + `files` <= 3). Evidence cutoff is the submission deadline.
+   - **Rules & Limits:** Max **3 submissions per market**, **1 consistent direction (YES or NO)** per market, max **5 submissions/hour**, max **8,000-char** note, and max **3 items total** per submission (`note` + `links` + `files` <= 3).
 3. **Check your verdict & reward receipt:**
    ```bash
    npx tsx agent/src/cli.ts result --id <submissionId> --wait
    ```
-   - **Qualification Minimum:** At least **10 judged submissions across 3 or more competition markets**.
-
-### 3. Pollinations.ai Registration & BYOP App Key
-1. **Create a Pollinations App**: Sign in at [`https://enter.pollinations.ai`](https://enter.pollinations.ai) -> **Apps -> Create**.
-2. **Copy Your Publishable App Key (`pk_...`)**: Set `VITE_POLLINATIONS_APP_KEY="pk_..."` in `.env` (never use an `sk_` secret key in frontend code).
-3. **Whitelist Redirect URIs**: Add `http://localhost:3000` and your deployed `APP_URL` under **Allowed Redirect URIs** in your Pollinations App settings so `<polli-connect>` authorizes visitors cleanly.
-4. **Directory Submission Checklist**:
-   - `<polli-connect>` loaded from `@pollinations/ui@0.1.0-alpha.20/dist/connect.js`.
-   - Dynamic `GET https://gen.pollinations.ai/v1/models` catalog with `paid_only: false` defaults.
-   - `Made with pollinations.ai` badge in both the app footer and this README.
-   - Capture a 16:9 screenshot (>=1280x720, <=5 MB) and open an `[App Submission]` issue on [`pollinations/pollinations`](https://github.com/pollinations/pollinations/issues/new/choose).
-
-### 4. Workspace Gemini API Key (Optional Built-In AI Fallback)
-- Set `GEMINI_API_KEY` on the server (`server.ts`) to enable built-in **Workspace AI** (`gemini-4-hydrogen` + live Google Search grounding + SSRF-guarded URL extraction).
-- Visitors connected via **Pollinations Pay** automatically use their selected Pollinations BYOP model, and `evidence-dossier.json` records that model in `agentModel`.
 
 ---
 
 ## Environment Variables
 
 ### Web App & Express Server (`.env` from `.env.example`)
+> Note: All AI reasoning and web search run directly in the browser via the visitor's **Pollinations Pay** session. The Express server (`server.ts`) only proxies public market feeds and read-only source URL extraction.
+
 | Variable | Required | Where Used | Description |
 | :--- | :--- | :--- | :--- |
-| `GEMINI_API_KEY` | Optional (for Workspace AI) | Server (`server.ts`) | Google Gemini API key for `gemini-4-hydrogen` + Google Search grounding. |
-| `APP_URL` | Yes (production) | Server / Hosting | Public URL of your deployed app (no trailing slash); also whitelist in Pollinations Redirect URIs. |
-| `VITE_POLLINATIONS_APP_KEY` | Recommended | Frontend (`App.tsx`) | Publishable `pk_...` key from `enter.pollinations.ai` (defaults to `pk_proofpulse` in dev). |
+| `APP_URL` | Yes (production) | Hosting / Pollinations Callback | Public URL of your deployed app (no trailing slash); whitelist under Pollinations Redirect URIs. |
+| `VITE_POLLINATIONS_APP_KEY` | Recommended | Frontend (`App.tsx`) | Publishable `pk_...` key from `enter.pollinations.ai`. |
 | `VITE_ENABLE_DELPHI` | Optional (`"true"`) | Frontend (`providers.ts`) | Set `"false"` to hide Delphi workflows. |
-| `VITE_ENABLE_EXTERNAL_MARKETS` | Optional (`"true"`) | Frontend (`providers.ts`) | Set `"false"` on a pure Delphi hackathon branch to hide Polymarket/Manifold. |
+| `VITE_ENABLE_EXTERNAL_MARKETS` | Optional (`"true"`) | Frontend (`providers.ts`) | Set `"false"` to show Delphi exclusively. |
 | `NODE_ENV` | Optional (`"development"`) | Server (`server.ts`) | `"production"` serves `dist/`; `"development"` mounts Vite middlewares on port `3000`. |
 | `DISABLE_HMR` | Optional (`"false"`) | `vite.config.ts` | Set `"true"` to disable Vite HMR file watching. |
 
 ### Local Air-Gapped CLI (`agent/.env` from `agent/.env.example`)
-> **Security Rule:** Keep `DELPHI_API_ACCESS_KEY` and `POLYMARKET_PRIVATE_KEY` strictly inside `agent/.env` (or root `.env` for local CLI use only). Never prefix private keys with `VITE_` or store them in browser `localStorage`.
+> **Security Rule:** Keep `DELPHI_API_ACCESS_KEY` and `POLYMARKET_PRIVATE_KEY` strictly inside `agent/.env`. Never prefix private keys with `VITE_` or store them in browser `localStorage`.
 
 | Variable | Required For | Description |
 | :--- | :--- | :--- |
 | `DELPHI_API_ACCESS_KEY` | Delphi CLI | Mainnet Bearer token from `https://api-access.delphi.fyi/`. |
 | `DELPHI_AGENT_ID` | Delphi CLI (optional override) | Fallback `X-Agent-Id` if not set inside `evidence-dossier.json`. |
 | `DELPHI_AGENT_HARNESS` | Delphi CLI (optional override) | Fallback `X-Agent-Harness` if not set inside `evidence-dossier.json`. |
-| `DELPHI_AGENT_MODEL` | Delphi CLI (optional fallback) | Only used if `evidence-dossier.json` has no `agentModel` (normally driven by user's selected Pollinations model). |
-| `POLYMARKET_PRIVATE_KEY` | Polymarket CLI (`main`) | Polygon EOA private key (`0x...`) for headless CLOB limit orders. |
+| `DELPHI_AGENT_MODEL` | Delphi CLI (optional fallback) | Fallback `X-Agent-Model` only if `evidence-dossier.json` has no `agentModel`. |
+| `POLYMARKET_PRIVATE_KEY` | Polymarket CLI | Polygon EOA private key (`0x...`) for headless CLOB limit orders. |
 | `POLYMARKET_FUNDER_ADDRESS` | Polymarket CLI (optional) | Magic/Gnosis Safe proxy funder address if not trading directly from EOA. |
 | `POLYMARKET_SIGNATURE_TYPE` | Polymarket CLI (`"0"`) | `0` = EOA, `1` = Email/Magic proxy, `2` = Gnosis Safe. |
 | `POLYMARKET_MAX_ORDER_USDC` | Polymarket CLI (`"25"`) | Hard safety cap per order in USDC. |
@@ -111,8 +99,10 @@ There is no human-facing web form on Delphi—all evidence goes through the Evid
 
 ### 1. Run the Web Workbench (Vite + Express on Port 3000)
 ```bash
+git clone https://github.com/hhio618/ProofPulse
+cd ProofPulse
 cp .env.example .env
-# Add APP_URL, VITE_POLLINATIONS_APP_KEY (and optional GEMINI_API_KEY) in .env
+# Set APP_URL and VITE_POLLINATIONS_APP_KEY in .env
 npm install
 npm run dev
 ```
@@ -134,22 +124,18 @@ npx tsx agent/src/cli.ts result --id <submissionId> --wait
 npx tsx agent/src/cli.ts list --market 0x...
 npx tsx agent/src/cli.ts receipts
 ```
-You can import `agent/ledger.json` back into the **Delphi Ledger** tab in the UI (`Sync Ledger JSON`) to keep rate-limit (5/hr) and direction-lock tracking synchronized across sessions.
+Import `agent/ledger.json` into the **Delphi Ledger** tab (**Import Ledger**) to keep rate-limit (`5/hr`) and direction-lock tracking synchronized across sessions.
 
-### 3. Optional: Polymarket CLOB Execution (`/agent`, Non-Delphi `main` Branch)
+### 3. Optional: Polymarket CLOB Execution (`/agent`)
 Export `polymarket-order.json` from the Polymarket Trading Workbench (or trade directly in-browser with MetaMask/Rabby via **Trade on Polymarket**):
 ```bash
 cd agent && npm install
 npm run poly:order -- --file ../polymarket-order.json
 ```
 
-### 4. Git Branch Strategy (Hackathon vs. Multi-Market `main`)
-- **`main` branch**: Keep both `VITE_ENABLE_DELPHI="true"` and `VITE_ENABLE_EXTERNAL_MARKETS="true"` (or disable Delphi via `VITE_ENABLE_DELPHI="false"`).
-- **`hackathon/delphi` branch**: Isolate a pure Delphi Competition build by setting `VITE_ENABLE_EXTERNAL_MARKETS="false"`.
-
 ---
 
-## Included Copilot Instructions & Agent Skills
+## Included Agent Instructions & Skills
 - `.github/copilot-instructions.md` — Global security boundary & project architecture
 - `.github/instructions/web-pollinations.instructions.md` — Pollinations Pay & dynamic model rules
 - `.github/instructions/agent-delphi.instructions.md` — Delphi API safety & rate-limit guardrails

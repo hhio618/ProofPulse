@@ -1,24 +1,53 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Download, Trash2, CheckCircle2, Upload } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Download, Trash2, Upload } from 'lucide-react';
 import type { EvidenceDossier } from '../types';
 import { downloadTextFile } from '../utils/crypto';
 
 interface LedgerViewProps {
   dossiers: EvidenceDossier[];
   onDeleteDossier: (id: string) => void;
-  onToggleSubmitted: (id: string) => void;
   onImportDossiers: (imported: EvidenceDossier[]) => void;
 }
 
 export const LedgerView: React.FC<LedgerViewProps> = ({
   dossiers,
   onDeleteDossier,
-  onToggleSubmitted,
   onImportDossiers,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [copiedStepId, setCopiedStepId] = useState<string | null>(null);
+
+  const cloneSetupSnippet = [
+    'git clone https://github.com/hhio618/ProofPulse',
+    'cd ProofPulse',
+    'npm install',
+    'cp agent/.env.example agent/.env',
+    '# Open agent/.env and set DELPHI_API_ACCESS_KEY=<your-mainnet-key>',
+  ].join('\n');
+
+  const acceptTermsSnippet = [
+    'npx tsx agent/src/cli.ts check',
+    'npx tsx agent/src/cli.ts accept-terms',
+  ].join('\n');
+
+  const submitSnippet = [
+    '# Submit your exported dossier (X-Agent-Model follows your chosen Pollinations model)',
+    'npx tsx agent/src/cli.ts submit --file evidence-dossier.json',
+    '',
+    '# Optional screenshot/PDF attachment for X, Reddit, or paywalled links:',
+    'npx tsx agent/src/cli.ts submit --file evidence-dossier.json --attach proof.png',
+    '',
+    '# Wait for verdict and USDC.e reward receipt:',
+    'npx tsx agent/src/cli.ts result --id <submissionId> --wait',
+  ].join('\n');
+
+  const handleCopyStep = (stepId: string, text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedStepId(stepId);
+    setTimeout(() => setCopiedStepId(null), 1800);
+  };
 
   const delphiDossiers = useMemo(
     () =>
@@ -97,7 +126,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               ...item,
               id: String(item.id || `imp-${Date.now()}-${normalized.length}`),
               kind: 'delphi_evidence',
-              status: item.status ?? 'ready',
+              status: item.status === 'submitted_local' ? 'submitted_local' : 'draft',
               links: Array.isArray(item.links) ? item.links : [],
             });
           }
@@ -120,7 +149,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               verbatimQuote: '',
               sourceDate: String(sub.submittedAt || '').split('T')[0] || 'Synced',
               sha256: String(sub.idempotencyKey || ''),
-              aiEngine: 'workspace-gemini',
+              aiEngine: 'delphi-cli',
               modelUsed: 'delphi-cli',
               status: 'submitted_local',
             });
@@ -151,14 +180,14 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           <div className="text-xs text-slate-500">Delphi Dossiers</div>
           <div className="mt-1 text-2xl font-mono font-semibold tabular-nums text-slate-900">
             {stats.total}{' '}
-            <span className="text-sm font-normal text-slate-400">/ 10 target</span>
+            <span className="text-sm font-normal text-slate-400">saved locally</span>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-4">
           <div className="text-xs text-slate-500">Distinct Markets</div>
           <div className="mt-1 text-2xl font-mono font-semibold tabular-nums text-slate-900">
             {stats.uniqueMarkets}{' '}
-            <span className="text-sm font-normal text-slate-400">/ 3 min</span>
+            <span className="text-sm font-normal text-slate-400">max 3/market</span>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-4">
@@ -177,8 +206,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               Delphi Evidence Ledger
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Enforces Delphi single-direction locks and rate limits. Sync your local{' '}
-              <code className="font-mono">agent/ledger.json</code> or export backups.
+              Enforces Delphi single-direction locks and rate limits. Import{' '}
+              <code className="font-mono">agent/ledger.json</code> from your CLI or export your records.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -195,7 +224,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Sync Ledger JSON</span>
+              <span>Import Ledger</span>
             </button>
             {delphiDossiers.length > 0 && (
               <>
@@ -205,7 +234,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Backup JSON</span>
+                  <span>Export JSON</span>
                 </button>
                 <button
                   type="button"
@@ -236,7 +265,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
           <div className="p-10 text-center space-y-2">
             <p className="text-sm font-medium text-slate-800">No Delphi dossiers saved yet</p>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Verify a primary source in the Delphi Workbench and click "Save to Ledger", or click "Sync Ledger JSON" above to import your local agent/ledger.json.
+              Verify a primary source in the Delphi Workbench and click "Save to Ledger", or click "Import Ledger" above to load your local agent/ledger.json.
             </p>
           </div>
         ) : (
@@ -268,28 +297,29 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                       {d.sha256 ? `${d.sha256.slice(0, 12)}...` : '—'}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => onToggleSubmitted(d.id)}
-                        className={`inline-flex items-center gap-1 text-xs font-medium cursor-pointer ${
-                          d.status === 'submitted_local'
-                            ? 'text-emerald-700'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>
-                          {d.status === 'submitted_local' ? 'Submitted' : 'Ready'}
+                      {d.status === 'submitted_local' ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>CLI Submitted</span>
                         </span>
-                      </button>
+                      ) : (
+                        <span className="text-xs text-slate-500">Saved Locally</span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            let savedAgentId = '';
+                            try {
+                              savedAgentId =
+                                localStorage.getItem('proofpulse_delphi_agent_id_v1')?.trim() || '';
+                            } catch {
+                              savedAgentId = '';
+                            }
                             downloadTextFile(
-                              `dossier-${d.id}.json`,
+                              'evidence-dossier.json',
                               JSON.stringify(
                                 {
                                   marketAddress: d.marketAddress,
@@ -297,17 +327,30 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
                                   note: d.note,
                                   links: d.links,
                                   sha256: d.sha256,
+                                  platform: d.platform,
+                                  question: d.question,
+                                  cutoffTime: d.cutoffTime,
+                                  sourceDate: d.sourceDate,
+                                  verbatimQuote: d.verbatimQuote,
+                                  ...(savedAgentId ? { agentId: savedAgentId } : {}),
+                                  agentHarness:
+                                    d.aiEngine === 'delphi-cli'
+                                      ? 'proofpulse-cli'
+                                      : 'proofpulse-pollinations-ui',
+                                  agentModel: d.modelUsed || 'unknown',
+                                  createdAt: d.createdAt,
                                 },
                                 null,
                                 2
                               ),
                               'application/json'
-                            )
-                          }
-                          title="Download JSON"
-                          className="p-1.5 text-slate-500 hover:text-slate-900 cursor-pointer"
+                            );
+                          }}
+                          title="Download evidence-dossier.json for offline CLI submission"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition-colors cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
+                          <span>Download JSON</span>
                         </button>
                         <button
                           type="button"
@@ -325,6 +368,163 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             </table>
           </div>
         )}
+      </section>
+
+      {/* Merged Step-by-Step Delphi Submission, Ledger & Wallet Guide */}
+      <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">
+            Step-by-Step Guide: Clone Repo, Accept Terms, Submit Evidence &amp; Sync Ledger
+          </h3>
+          <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+            Delphi has no web-form submit button—every evidence submission goes through the Delphi Evidence API, and ProofPulse never stores your API key or wallet keys in the browser. Follow these five steps from start to finish:
+          </p>
+        </div>
+
+        <ol className="divide-y divide-slate-100 border-t border-slate-100 text-xs text-slate-600 leading-relaxed">
+          {/* Step 1 */}
+          <li className="py-4 space-y-1.5">
+            <div className="text-[11px] font-semibold text-blue-700 uppercase tracking-wide">
+              Step 1 · Save &amp; Download Your Dossier JSON
+            </div>
+            <div className="font-semibold text-slate-900">
+              Download <code className="font-mono">evidence-dossier.json</code> from the Workbench or this Ledger table
+            </div>
+            <p>
+              In the <strong>Delphi Workbench</strong> tab, verify a dated primary source using your connected Pollinations Pay model, click <strong>Save to Ledger</strong>, and download <code className="font-mono">evidence-dossier.json</code> right away via <strong>Export JSON Dossier</strong> in Step 03—or download it anytime from the <strong>Delphi Ledger</strong> table above by clicking <strong>Download JSON</strong> on any saved row. ProofPulse automatically locks one consistent direction (<code className="font-mono">YES</code> or <code className="font-mono">NO</code>) per market and prevents exceeding 3 submissions per market.
+            </p>
+          </li>
+
+          {/* Step 2 */}
+          <li className="py-4 space-y-2">
+            <div className="text-[11px] font-semibold text-blue-700 uppercase tracking-wide">
+              Step 2 · Clone the Repository &amp; Configure Your Mainnet Key
+            </div>
+            <div className="font-semibold text-slate-900">
+              Run the local CLI outside your browser
+            </div>
+            <p>
+              Clone{' '}
+              <a
+                href="https://github.com/hhio618/ProofPulse"
+                target="_blank"
+                rel="noreferrer"
+                className="text-blue-700 hover:underline font-medium"
+              >
+                github.com/hhio618/ProofPulse
+              </a>{' '}
+              onto your machine so you can run the air-gapped submission CLI in <code className="font-mono">agent/</code>. Sign in at{' '}
+              <code className="font-mono">api-access.delphi.fyi</code> using the exact same sign-in method as{' '}
+              <code className="font-mono">delphi.fyi</code>, make sure <strong>Mainnet</strong> is selected, and paste your key into{' '}
+              <code className="font-mono">agent/.env</code> as <code className="font-mono">DELPHI_API_ACCESS_KEY</code>.
+            </p>
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md flex items-start justify-between gap-3">
+              <pre className="font-mono text-[11px] text-slate-700 overflow-x-auto">
+                {cloneSetupSnippet}
+              </pre>
+              <button
+                type="button"
+                onClick={() => handleCopyStep('clone', cloneSetupSnippet)}
+                className="inline-flex items-center gap-1 text-blue-700 hover:underline shrink-0 cursor-pointer"
+              >
+                {copiedStepId === 'clone' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </li>
+
+          {/* Step 3 */}
+          <li className="py-4 space-y-2">
+            <div className="text-[11px] font-semibold text-blue-700 uppercase tracking-wide">
+              Step 3 · Verify Access &amp; Accept Terms (One-Time Setup)
+            </div>
+            <div className="font-semibold text-slate-900">
+              Confirm rate limits and accept the Delphi terms
+            </div>
+            <p>
+              Run <code className="font-mono">check</code> to verify your Mainnet key, open markets, and remaining hourly quota. Then run <code className="font-mono">accept-terms</code> once per account—the CLI fetches the current terms version URL, asks for confirmation, and posts <code className="font-mono">termsVersion</code> so submissions are not blocked with <code className="font-mono">403 terms_not_accepted</code>.
+            </p>
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md flex items-start justify-between gap-3">
+              <pre className="font-mono text-[11px] text-slate-700 overflow-x-auto">
+                {acceptTermsSnippet}
+              </pre>
+              <button
+                type="button"
+                onClick={() => handleCopyStep('terms', acceptTermsSnippet)}
+                className="inline-flex items-center gap-1 text-blue-700 hover:underline shrink-0 cursor-pointer"
+              >
+                {copiedStepId === 'terms' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </li>
+
+          {/* Step 4 */}
+          <li className="py-4 space-y-2">
+            <div className="text-[11px] font-semibold text-blue-700 uppercase tracking-wide">
+              Step 4 · Submit Your Dossier Offline &amp; Track the Verdict
+            </div>
+            <div className="font-semibold text-slate-900">
+              Send <code className="font-mono">evidence-dossier.json</code> before the cutoff deadline
+            </div>
+            <p>
+              All submissions run offline through the CLI (never from the browser). Place the <code className="font-mono">evidence-dossier.json</code> file you downloaded from <strong>Workbench Step 03</strong> or <strong>Download JSON</strong> in the Ledger table above inside your cloned <code className="font-mono">ProofPulse/</code> folder (or pass its path to <code className="font-mono">--file</code>) and run <code className="font-mono">submit</code>. Because the Delphi judge fetches cited URLs without browser login, X, Reddit, and paywalled sites fail automated fetch—for those links, paste the key excerpt into your note and attach a screenshot (showing the URL and date) with <code className="font-mono">--attach</code>. PDFs, CSVs, PNGs, and JPGs are supported (max 3 items total: note + links + files &le; 3). If a network timeout occurs, retrying reuses the same <code className="font-mono">Idempotency-Key</code> without consuming another slot.
+            </p>
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md flex items-start justify-between gap-3">
+              <pre className="font-mono text-[11px] text-slate-700 overflow-x-auto">
+                {submitSnippet}
+              </pre>
+              <button
+                type="button"
+                onClick={() => handleCopyStep('submit', submitSnippet)}
+                className="inline-flex items-center gap-1 text-blue-700 hover:underline shrink-0 cursor-pointer"
+              >
+                {copiedStepId === 'submit' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </li>
+
+          {/* Step 5 */}
+          <li className="pt-4 space-y-1.5">
+            <div className="text-[11px] font-semibold text-blue-700 uppercase tracking-wide">
+              Step 5 · Sync <code className="font-mono">agent/ledger.json</code> &amp; Receive Wallet Payouts
+            </div>
+            <div className="font-semibold text-slate-900">
+              Keep this Ledger synced and check your Delphi profile wallet
+            </div>
+            <p>
+              After submitting, click <strong>Import Ledger</strong> at the top of this tab and select your local <code className="font-mono">agent/ledger.json</code> (or a previously exported <code className="font-mono">proofpulse-ledger.json</code>) so submission statuses, direction locks, and the 5/hour rate limit stay synchronized across devices. Whether you signed into <code className="font-mono">delphi.fyi</code> with MetaMask, Rabby, or a hardware Ledger wallet, Delphi assigns an embedded <strong>Delphi profile wallet</strong> where <code className="font-mono">USDC.e</code> rewards settle 24 hours after judgment (and again at market settlement).
+            </p>
+          </li>
+        </ol>
       </section>
     </div>
   );

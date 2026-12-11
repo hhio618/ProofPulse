@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Compass } from 'lucide-react';
 import type { EvidenceDossier, MarketItem, PollinationsModel } from '../types';
 import { DelphiWorkbench } from './DelphiWorkbench';
@@ -13,6 +13,7 @@ interface WorkbenchViewProps {
   polliTextModels: PollinationsModel[];
   selectedPolliModel: string;
   onSelectPolliModel: (model: string) => void;
+  polliSearchModel: string;
   polliAudioModel: string;
   onSaveDossier: (dossier: EvidenceDossier) => void;
   onOpenCustomClaim: () => void;
@@ -27,22 +28,14 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
   polliTextModels,
   selectedPolliModel,
   onSelectPolliModel,
+  polliSearchModel,
   polliAudioModel,
   onSaveDossier,
   onOpenCustomClaim,
 }) => {
-  const [aiEngine, setAiEngine] = useState<'workspace-gemini' | 'pollinations-byop'>(() =>
-    polliApiKey ? 'pollinations-byop' : 'workspace-gemini'
-  );
   const [customWorkflowMode, setCustomWorkflowMode] = useState<'delphi' | 'trading'>(
     enableDelphi ? 'delphi' : 'trading'
   );
-
-  useEffect(() => {
-    if (polliApiKey) {
-      setAiEngine('pollinations-byop');
-    }
-  }, [polliApiKey]);
 
   const effectiveCustomMode = !enableDelphi
     ? 'trading'
@@ -71,59 +64,36 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
     );
   }
 
-  const effectiveEngine =
-    !polliApiKey && aiEngine === 'pollinations-byop' ? 'workspace-gemini' : aiEngine;
-
   const isDelphiMode =
     market.platform === 'delphi' ||
     (market.platform === 'custom' && effectiveCustomMode === 'delphi');
 
   const engineBar = (
     <div className="flex flex-wrap items-center gap-3">
-      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
-        <button
-          type="button"
-          onClick={() => setAiEngine('workspace-gemini')}
-          className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-            effectiveEngine === 'workspace-gemini'
-              ? 'bg-white text-slate-900 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          Workspace AI
-        </button>
-        <button
-          type="button"
-          disabled={!polliApiKey}
-          onClick={() => setAiEngine('pollinations-byop')}
-          title={
-            polliApiKey
-              ? 'Use your connected Pollinations Pay balance'
-              : 'Connect Pollinations Pay in the top bar first'
-          }
-          className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-            effectiveEngine === 'pollinations-byop'
-              ? 'bg-white text-slate-900 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          Pollinations Pay
-        </button>
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
+          Pollinations Model:
+        </span>
+        {polliTextModels.length > 0 && (
+          <select
+            value={selectedPolliModel}
+            onChange={(e) => onSelectPolliModel(e.target.value)}
+            aria-label="Pollinations Model"
+            className="px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-200 rounded-md text-slate-800 focus:outline-none focus:border-blue-600"
+          >
+            {polliTextModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
-      {effectiveEngine === 'pollinations-byop' && polliTextModels.length > 0 && (
-        <select
-          value={selectedPolliModel}
-          onChange={(e) => onSelectPolliModel(e.target.value)}
-          aria-label="Pollinations Model"
-          className="px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-200 rounded-md text-slate-800 focus:outline-none focus:border-blue-600"
-        >
-          {polliTextModels.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.id}
-            </option>
-          ))}
-        </select>
+      {!polliApiKey && (
+        <span className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md">
+          Connect Pollinations Pay in the top bar to run AI steps
+        </span>
       )}
 
       {market.platform === 'custom' && enableDelphi && enableExternalMarkets && (
@@ -160,9 +130,9 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
       <DelphiWorkbench
         market={market}
         dossiers={dossiers}
-        aiEngine={effectiveEngine}
         polliApiKey={polliApiKey}
         selectedPolliModel={selectedPolliModel}
+        polliSearchModel={polliSearchModel}
         polliAudioModel={polliAudioModel}
         onSaveDossier={onSaveDossier}
         engineBar={engineBar}
@@ -173,9 +143,9 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
   return (
     <TradingWorkbench
       market={market}
-      aiEngine={effectiveEngine}
       polliApiKey={polliApiKey}
       selectedPolliModel={selectedPolliModel}
+      polliSearchModel={polliSearchModel}
       polliAudioModel={polliAudioModel}
       engineBar={engineBar}
     />

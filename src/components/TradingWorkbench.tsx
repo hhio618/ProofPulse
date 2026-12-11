@@ -17,6 +17,7 @@ import type {
 } from '../types';
 import {
   generateAudioBriefViaPollinations,
+  liveHuntViaPollinations,
   verifyEvidenceViaPollinations,
 } from '../services/pollinations';
 import { fetchPolymarketBook } from '../services/markets';
@@ -24,18 +25,18 @@ import { computeDossierSha256, downloadTextFile } from '../utils/crypto';
 
 interface TradingWorkbenchProps {
   market: MarketItem;
-  aiEngine: 'workspace-gemini' | 'pollinations-byop';
   polliApiKey: string | null;
   selectedPolliModel: string;
+  polliSearchModel: string;
   polliAudioModel: string;
   engineBar: React.ReactNode;
 }
 
 export const TradingWorkbench: React.FC<TradingWorkbenchProps> = ({
   market,
-  aiEngine,
   polliApiKey,
   selectedPolliModel,
+  polliSearchModel,
   polliAudioModel,
   engineBar,
 }) => {
@@ -135,21 +136,20 @@ export const TradingWorkbench: React.FC<TradingWorkbenchProps> = ({
   }, [marketKey, outcomeSide, thesisNote, sourceUrl]);
 
   const handleCatalystSearch = async () => {
+    if (!polliApiKey) {
+      setHuntError('Connect Pollinations Pay in the top bar first.');
+      return;
+    }
     setHuntLoading(true);
     setHuntError(null);
     try {
-      const res = await fetch('/api/ai/hunt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: market.question,
-          cutoffTime: market.cutoffTime,
-          queries: [],
-        }),
+      const searchModel = polliSearchModel || selectedPolliModel;
+      const data = await liveHuntViaPollinations(polliApiKey, searchModel, {
+        question: market.question,
+        cutoffTime: market.cutoffTime,
+        queries: [],
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Catalyst search failed');
-      setHuntResult(data as LiveHuntResult);
+      setHuntResult(data);
     } catch (err) {
       setHuntError(err instanceof Error ? err.message : 'Catalyst search failed');
     } finally {
@@ -180,6 +180,10 @@ export const TradingWorkbench: React.FC<TradingWorkbenchProps> = ({
   };
 
   const handleEstimateFairOdds = async () => {
+    if (!polliApiKey) {
+      setAnalyzeError('Connect Pollinations Pay in the top bar first.');
+      return;
+    }
     const textToAnalyze =
       sourceText.trim() ||
       huntResult?.summary ||
@@ -187,33 +191,14 @@ export const TradingWorkbench: React.FC<TradingWorkbenchProps> = ({
     setAnalyzing(true);
     setAnalyzeError(null);
     try {
-      let result: VerificationResult;
-      if (aiEngine === 'pollinations-byop' && polliApiKey) {
-        result = await verifyEvidenceViaPollinations(polliApiKey, selectedPolliModel, {
-          question: market.question,
-          cutoffTime: market.cutoffTime,
-          sourceUrl,
-          sourceText: textToAnalyze,
-          mode: 'trading',
-          probability: market.probability,
-        });
-      } else {
-        const res = await fetch('/api/ai/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            question: market.question,
-            cutoffTime: market.cutoffTime,
-            sourceUrl,
-            sourceText: textToAnalyze,
-            mode: 'trading',
-            probability: market.probability,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Fair-odds analysis failed');
-        result = data as VerificationResult;
-      }
+      const result = await verifyEvidenceViaPollinations(polliApiKey, selectedPolliModel, {
+        question: market.question,
+        cutoffTime: market.cutoffTime,
+        sourceUrl,
+        sourceText: textToAnalyze,
+        mode: 'trading',
+        probability: market.probability,
+      });
 
       setAnalysis(result);
       if (result.edgeThesis || result.submissionNote) {
@@ -295,7 +280,7 @@ export const TradingWorkbench: React.FC<TradingWorkbenchProps> = ({
       `${market.question}. Market odds are ${market.probability.toFixed(1)} percent. ${thesisNote}`;
     if (!script.trim()) return;
 
-    if (polliApiKey && aiEngine === 'pollinations-byop') {
+    if (polliApiKey) {
       setAudioLoading(true);
       try {
         if (audioUrl) URL.revokeObjectURL(audioUrl);
@@ -411,7 +396,7 @@ export const TradingWorkbench: React.FC<TradingWorkbenchProps> = ({
             <button
               type="button"
               onClick={handleCatalystSearch}
-              disabled={huntLoading}
+              disabled={huntLoading || !polliApiKey}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {huntLoading ? (
@@ -506,7 +491,7 @@ export const TradingWorkbench: React.FC<TradingWorkbenchProps> = ({
             <button
               type="button"
               onClick={handleEstimateFairOdds}
-              disabled={analyzing}
+              disabled={analyzing || !polliApiKey}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {analyzing ? (

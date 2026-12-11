@@ -63,6 +63,7 @@ export default function App() {
   const [polliBalance, setPolliBalance] = useState<number | null>(null);
   const [polliTextModels, setPolliTextModels] = useState<PollinationsModel[]>([]);
   const [selectedPolliModel, setSelectedPolliModel] = useState('openai/gpt-5.4-nano');
+  const [polliSearchModel, setPolliSearchModel] = useState('community/pollinations-ai/polli');
   const [polliAudioModel, setPolliAudioModel] = useState('openai/tts-1');
   const [badgeImgFailed, setBadgeImgFailed] = useState(false);
 
@@ -112,6 +113,7 @@ export default function App() {
       .then((catalog) => {
         setPolliTextModels(catalog.textModels);
         setSelectedPolliModel(catalog.defaultTextModel);
+        setPolliSearchModel(catalog.defaultSearchModel);
         setPolliAudioModel(catalog.defaultAudioModel);
       })
       .catch(() => {
@@ -183,16 +185,6 @@ export default function App() {
 
   const handleDeleteDossier = (id: string) => {
     setDossiers((prev) => prev.filter((d) => d.id !== id));
-  };
-
-  const handleToggleSubmitted = (id: string) => {
-    setDossiers((prev) =>
-      prev.map((d) =>
-        d.id === id
-          ? { ...d, status: d.status === 'submitted_local' ? 'ready' : 'submitted_local' }
-          : d
-      )
-    );
   };
 
   const handleImportDossiers = (imported: EvidenceDossier[]) => {
@@ -328,18 +320,18 @@ export default function App() {
         <div className="p-4 border-t border-slate-200 space-y-3 text-xs">
           {providerConfig.enableDelphi && (
             <div className="space-y-1.5">
-              <div className="font-semibold text-slate-800">Delphi Qualification</div>
+              <div className="font-semibold text-slate-800">Delphi Summary</div>
               <div className="space-y-1 text-slate-600">
                 <div className="flex items-center justify-between">
-                  <span>Dossiers</span>
+                  <span>Saved Dossiers</span>
                   <span className="font-mono tabular-nums text-slate-900">
-                    {qualificationStats.total} / 10
+                    {qualificationStats.total}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span>Markets</span>
+                  <span>Distinct Markets</span>
                   <span className="font-mono tabular-nums text-slate-900">
-                    {qualificationStats.distinctMarkets} / 3
+                    {qualificationStats.distinctMarkets}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
@@ -438,6 +430,7 @@ export default function App() {
                   polliTextModels={polliTextModels}
                   selectedPolliModel={selectedPolliModel}
                   onSelectPolliModel={setSelectedPolliModel}
+                  polliSearchModel={polliSearchModel}
                   polliAudioModel={polliAudioModel}
                   onSaveDossier={handleSaveDossier}
                   onOpenCustomClaim={handleOpenCustomClaim}
@@ -450,7 +443,6 @@ export default function App() {
             <LedgerView
               dossiers={dossiers}
               onDeleteDossier={handleDeleteDossier}
-              onToggleSubmitted={handleToggleSubmitted}
               onImportDossiers={handleImportDossiers}
             />
           )}
