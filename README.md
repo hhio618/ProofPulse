@@ -1,3 +1,5 @@
+<img src="public/logo.png" alt="ProofPulse Logo" width="64" align="left" style="margin-right: 14px;" />
+
 # ProofPulse — Prediction Market Primary-Source Evidence Workbench
 
 [![Made with pollinations.ai](https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg)](https://pollinations.ai/?ref=badge)

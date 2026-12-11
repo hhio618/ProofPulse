@@ -245,9 +245,17 @@ export default function App() {
       >
         <div>
           <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
-            <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-              ProofPulse
-            </span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src="/logo.png"
+                alt="ProofPulse logo"
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 object-contain shrink-0"
+              />
+              <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+                ProofPulse
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => setMobileNavOpen(false)}
