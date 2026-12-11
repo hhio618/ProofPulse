@@ -24,6 +24,7 @@ import {
   liveHuntViaPollinations,
   verifyEvidenceViaPollinations,
 } from '../services/pollinations';
+import { fetchSourceAndExtractText } from '../services/sourceFetch';
 import { computeDossierSha256, downloadTextFile } from '../utils/crypto';
 
 interface DelphiWorkbenchProps {
@@ -59,6 +60,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
   const [sourceText, setSourceText] = useState('');
   const [fetchingUrl, setFetchingUrl] = useState(false);
   const [fetchUrlError, setFetchUrlError] = useState<string | null>(null);
+  const [fetchNotice, setFetchNotice] = useState<string | null>(null);
 
   const [verification, setVerification] = useState<VerificationResult | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -86,6 +88,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
     setSourceUrl('');
     setSourceText('');
     setFetchUrlError(null);
+    setFetchNotice(null);
     setVerification(null);
     setVerifyError(null);
     setFinalNote('');
@@ -189,15 +192,17 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
     if (targetUrl) setSourceUrl(targetUrl);
     setFetchingUrl(true);
     setFetchUrlError(null);
+    setFetchNotice(null);
     try {
-      const res = await fetch('/api/fetch-url', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: urlToFetch }),
+      const { text } = await fetchSourceAndExtractText({
+        url: urlToFetch,
+        question: market.question,
+        cutoffTime: market.cutoffTime,
+        polliApiKey,
+        selectedPolliModel,
+        onNotice: (msg) => setFetchNotice(msg),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to fetch URL text');
-      setSourceText(String(data.text ?? ''));
+      setSourceText(text);
     } catch (err) {
       setFetchUrlError(err instanceof Error ? err.message : 'Could not fetch URL content');
     } finally {
@@ -578,7 +583,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
             type="url"
             value={sourceUrl}
             onChange={(e) => setSourceUrl(e.target.value)}
-            placeholder="https://official-agency.gov/release-2026-12"
+            placeholder="https://official-agency.gov/release-2026-12.pdf"
             className="flex-1 px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
           />
           <button
@@ -588,9 +593,15 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {fetchingUrl && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>Fetch Page Text</span>
+            <span>Fetch Page / PDF</span>
           </button>
         </div>
+
+        {fetchNotice && (
+          <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-md text-xs text-blue-900">
+            {fetchNotice}
+          </div>
+        )}
 
         {fetchUrlError && (
           <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-900">
@@ -606,7 +617,7 @@ export const DelphiWorkbench: React.FC<DelphiWorkbenchProps> = ({
             rows={5}
             value={sourceText}
             onChange={(e) => setSourceText(e.target.value)}
-            placeholder="Paste official text, statistical release, court minute, or click 'Fetch Page Text' above..."
+            placeholder="Paste official text, statistical release, court minute, or click 'Fetch Page / PDF' above..."
             className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
           />
         </div>

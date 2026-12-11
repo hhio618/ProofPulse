@@ -301,6 +301,99 @@ export async function verifyEvidenceViaPollinations(
   return parseModelJson<VerificationResult>(content);
 }
 
+export async function extractPdfViaPollinations(
+  apiKey: string,
+  model: string,
+  params: {
+    question: string;
+    cutoffTime: string;
+    url: string;
+    filename: string;
+    pdfDataUri: string;
+  }
+): Promise<{ extractedText: string; modelUsed: string }> {
+  const prompt = [
+    `Read this attached PDF directly and extract verbatim-faithful evidence relevant to the prediction market below.`,
+    `Market Question: ${params.question}`,
+    `Cutoff Time: ${params.cutoffTime}`,
+    `Source URL: ${params.url}`,
+    ``,
+    `Instructions:`,
+    `- Extract ALL exact publication/filing dates, resolution identifiers, key figures/tables, and direct verbatim quotes relevant to the market question.`,
+    `- Do NOT invent, extrapolate, or alter numbers or dates.`,
+    `- Return valid JSON matching: {"extractedText": "extracted dates, verbatim quotes, and factual excerpts"}`,
+  ].join('\n');
+
+  const callModel = async (targetModel: string) =>
+    fetch(`${POLLINATIONS_API_BASE}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: targetModel,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You read PDF files directly and extract exact publication dates, figures, and verbatim quotes relevant to prediction markets. Output strict JSON only.',
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                file: {
+                  filename: params.filename || 'document.pdf',
+                  mime_type: 'application/pdf',
+                  file_data: params.pdfDataUri,
+                },
+              },
+              {
+                type: 'text',
+                text: prompt,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+  let usedModel = model;
+  let res = await callModel(usedModel);
+
+  // If the user's selected model does not support file/PDF parts (HTTP 400), retry once with openai/gpt-5.4-nano
+  if (res.status === 400 && usedModel !== 'openai/gpt-5.4-nano') {
+    usedModel = 'openai/gpt-5.4-nano';
+    res = await callModel(usedModel);
+  }
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Pollinations PDF read error (${res.status}): ${errText}`);
+  }
+
+  const data = (await res.json()) as any;
+  const content = String(data?.choices?.[0]?.message?.content ?? '');
+  try {
+    const parsed = parseModelJson<{ extractedText?: string }>(content);
+    const cleaned = String(parsed.extractedText ?? '').trim();
+    if (cleaned) {
+      return { extractedText: cleaned, modelUsed: usedModel };
+    }
+  } catch {
+    // Fallback if model returned plain text
+  }
+
+  const fallback = content.trim();
+  if (!fallback) {
+    throw new Error('Model returned empty text for this PDF.');
+  }
+  return { extractedText: fallback, modelUsed: usedModel };
+}
+
 export async function generateAudioBriefViaPollinations(
   apiKey: string,
   audioModel: string,

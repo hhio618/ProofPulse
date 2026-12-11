@@ -80,14 +80,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8500);
+  const timer = setTimeout(() => controller.abort(), 9000);
 
   try {
     const upstream = await fetch(parsed.toString(), {
       signal: controller.signal,
       headers: {
         'User-Agent': 'ProofPulse-SourceFetcher/1.0',
-        Accept: 'text/html,text/plain,application/json,text/csv',
+        Accept: 'text/html,text/plain,application/pdf,application/json,text/csv',
       },
     });
     if (!upstream.ok) {
@@ -96,7 +96,68 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     const contentType = upstream.headers.get('content-type') ?? 'text/plain';
-    const rawBody = await upstream.text();
+    const arrayBuffer = await upstream.arrayBuffer();
+    const bytes = new Uint8Array(arrayBuffer);
+
+    const hasPdfMagic =
+      bytes.length >= 4 &&
+      bytes[0] === 0x25 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x44 &&
+      bytes[3] === 0x46; // %PDF
+    const isPdf =
+      contentType.toLowerCase().includes('application/pdf') ||
+      parsed.pathname.toLowerCase().endsWith('.pdf') ||
+      hasPdfMagic;
+
+    if (isPdf) {
+      const rawFilename = parsed.pathname.split('/').pop() || 'source.pdf';
+      const filename = rawFilename.toLowerCase().endsWith('.pdf') ? rawFilename : `${rawFilename}.pdf`;
+
+      if (bytes.byteLength > 20 * 1024 * 1024) {
+        res.status(413).json({
+          error: 'PDF exceeds 20 MB limit. Open the PDF locally and paste relevant text.',
+        });
+        return;
+      }
+
+      // If larger than 3 MB, instruct client to stream raw binary via /api/fetch-pdf
+      // to stay well under Vercel's 4.5 MB buffered JSON serverless limit.
+      if (bytes.byteLength > 3 * 1024 * 1024) {
+        res.status(200).json({
+          url: parsed.toString(),
+          contentType: 'application/pdf',
+          isPdf: true,
+          requiresStream: true,
+          filename,
+          byteLength: bytes.byteLength,
+          extractedAt: new Date().toISOString(),
+          text: '',
+        });
+        return;
+      }
+
+      const base64 = Buffer.from(bytes).toString('base64');
+
+      res.status(200).json({
+        url: parsed.toString(),
+        contentType: 'application/pdf',
+        isPdf: true,
+        filename,
+        byteLength: bytes.byteLength,
+        pdfDataUri: `data:application/pdf;base64,${base64}`,
+        extractedAt: new Date().toISOString(),
+        text: '',
+      });
+      return;
+    }
+
+    if (bytes.byteLength > 10 * 1024 * 1024) {
+      res.status(413).json({ error: 'Source document exceeds 10 MB limit.' });
+      return;
+    }
+
+    const rawBody = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
     const textContent = rawBody
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
@@ -112,6 +173,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     res.status(200).json({
       url: parsed.toString(),
       contentType,
+      isPdf: false,
       extractedAt: new Date().toISOString(),
       text: textContent,
     });
