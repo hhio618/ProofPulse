@@ -78,7 +78,8 @@ There is no human-facing web form on Delphi—all evidence goes through the Evid
 | `VITE_POLLINATIONS_APP_KEY` | Recommended | Frontend (`App.tsx`) | Publishable `pk_...` key from `enter.pollinations.ai`. |
 | `VITE_ENABLE_DELPHI` | Optional (`"true"`) | Frontend (`providers.ts`) | Set `"false"` to hide Delphi workflows. |
 | `VITE_ENABLE_EXTERNAL_MARKETS` | Optional (`"true"`) | Frontend (`providers.ts`) | Set `"false"` to show Delphi exclusively. |
-| `NODE_ENV` | Optional (`"development"`) | Server (`server.ts`) | `"production"` serves `dist/`; `"development"` mounts Vite middlewares on port `3000`. |
+| `PORT` | Optional (`"3000"`) | Server (`server.ts`) | Listening port when running on Render, Railway, Cloud Run, or local Node (defaults to `3000`). |
+| `NODE_ENV` | Optional (`"development"`) | Server (`server.ts`) | `"production"` serves `dist/`; `"development"` mounts Vite middlewares. |
 | `DISABLE_HMR` | Optional (`"false"`) | `vite.config.ts` | Set `"true"` to disable Vite HMR file watching. |
 
 ### Local Air-Gapped CLI (`agent/.env` from `agent/.env.example`)
@@ -97,9 +98,10 @@ There is no human-facing web form on Delphi—all evidence goes through the Evid
 
 ---
 
-## Quick Start
+## Quick Start & Deployment
 
-### 1. Run the Web Workbench (Vite + Express on Port 3000)
+### 1. Run Locally or Deploy on Render / Railway / Cloud Run
+All API handlers live in `/api/*` (the single source of truth), and `server.ts` mounts them on Express alongside the Vite frontend:
 ```bash
 git clone https://github.com/hhio618/ProofPulse
 cd ProofPulse
@@ -108,11 +110,12 @@ cp .env.example .env
 npm install
 npm run dev
 ```
-Production build & start:
-```bash
-npm run build
-NODE_ENV=production npm start
-```
+Production build & start (Render, Railway, Cloud Run, Fly.io):
+- **Build Command**: `npm install && npm run build`
+- **Start Command**: `NODE_ENV=production npm start` (requires Node 22+; uses `PORT` automatically)
+
+### 2. Deploy on Vercel
+ProofPulse works out of the box on **Vercel** using `vercel.json` and the serverless endpoints under `/api/*` (`delphi`, `manifold`, `polymarket`, `polymarket/book/[tokenId]`, `fetch-url`). Import the repo in Vercel, optionally set `VITE_POLLINATIONS_APP_KEY`, and deploy.
 
 ### 2. Run the Local Delphi Evidence Submitter (`/agent`)
 ```bash
